@@ -87,24 +87,11 @@ function ServiceMetricsCard({ serviceKey, data, configuracion }) {
                 role='status'
                 className='inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-secondary/20'
               >
-                <span className='font-label text-label-sm'>
-                  Personalizado
-                </span>
+                <span className='font-label text-label-sm'>Personalizado</span>
               </span>
             )}
           </div>
         </div>
-
-        <span
-          role='status'
-          className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full font-mono tabular-nums shrink-0 ${obtenerClasesBadgeOcupacion(
-            ocupacion
-          )}`}
-        >
-          <span className='text-label-sm'>
-            {ocupacion.toFixed(1)}% ocupación
-          </span>
-        </span>
       </header>
 
       {tienePrioridad ? (
@@ -202,7 +189,7 @@ function ServiceMetricsCard({ serviceKey, data, configuracion }) {
                     }`}
                   >
                     {formatearEntero(
-                      data.colas[tab].clientes_no_atendidos || 0
+                      data.colas[tab].clientes_no_atendidos || 0,
                     )}
                   </dd>
                 </div>
@@ -230,7 +217,7 @@ function ServiceMetricsCard({ serviceKey, data, configuracion }) {
                     }`}
                   >
                     {formatHoursToHHMMSS(
-                      data.colas[tab].tiempo_promedio_de_espera
+                      data.colas[tab].tiempo_promedio_de_espera,
                     )}
                   </dd>
                 </div>
@@ -269,12 +256,21 @@ function ServiceMetricsCard({ serviceKey, data, configuracion }) {
               {formatearEntero(data.colas?.principal?.longitud_maxima || 0)}
             </dd>
           </div>
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1 col-span-2 sm:col-span-3'>
+          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1 col-span-2'>
             <dt className='font-body text-body-sm text-light-on-surface-variant'>
               Tiempo de espera promedio
             </dt>
             <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
               {formatHoursToHHMMSS(data.tiempo_promedio_de_espera)}
+            </dd>
+          </div>
+
+          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
+            <dt className='font-body text-body-sm text-light-on-surface-variant'>
+              Ocupación
+            </dt>
+            <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
+              {ocupacion.toFixed(1)}%
             </dd>
           </div>
         </dl>
