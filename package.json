@@ -2,7 +2,7 @@
   "name": "QueueLab",
   "private": true,
   "version": "0.0.0",
-  "homepage": "https://brisadiaz.github.io/TP4_SIM/",
+  "homepage": "https://brisadiaz.github.io/QueueLab/",
   "type": "module",
   "scripts": {
     "dev": "vite",
