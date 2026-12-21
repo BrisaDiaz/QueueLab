@@ -1,0 +1,466 @@
+import {
+  crearAsignacionPolivalentePorDefecto,
+} from '../../utils/simulationConfigSchema';
+import DistributionFieldGroup from './DistributionFieldGroup';
+import InterruptionListEditor from './InterruptionListEditor';
+
+/**
+ * Sección para gestionar Servidores Polivalentes: recursos móviles compartidos
+ * entre múltiples servicios con prioridad de asignación, tiempos de traslado,
+ * atención condicional por solicitud e interrupciones parciales o totales.
+ */
+export default function MultitaskServersSection({
+  servidoresPolivalentes = [],
+  servicios = [],
+  unidadTiempo = 'horas',
+  onAgregarPolivalente,
+  onActualizarPolivalente,
+  onEliminarPolivalente,
+}) {
+  const handleToggleServicioLista = (asig, campo, valId, onUpdateAsig) => {
+    const actual = asig[campo] || [];
+    const existe = actual.includes(valId);
+    const nueva = existe
+      ? actual.filter((id) => id !== valId)
+      : [...actual, valId];
+    onUpdateAsig({ ...asig, [campo]: nueva });
+  };
+
+  return (
+    <section
+      aria-labelledby='polivalent-section-title'
+      className='flex flex-col gap-gutter-lg'
+    >
+      <div className='flex flex-wrap items-center justify-between gap-gutter-md'>
+        <div className='flex items-center gap-gutter-sm'>
+          <div className='w-9 h-9 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0'>
+            <span className='material-symbols-outlined text-[20px]'>
+              hub
+            </span>
+          </div>
+          <div>
+            <h2
+              id='polivalent-section-title'
+              className='font-title text-title-lg text-light-on-surface'
+            >
+              Servidores Polivalentes
+            </h2>
+            <p className='font-body text-body-sm text-light-on-surface-variant'>
+              Recursos flexibles de respaldo que atienden múltiples servicios
+              según prioridad y tiempo de traslado
+            </p>
+          </div>
+        </div>
+
+        <button
+          type='button'
+          onClick={onAgregarPolivalente}
+          disabled={servicios.length === 0}
+          className='inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-surface-container-lowest text-light-primary border-[1.5px] border-light-primary hover:bg-light-primary-tint transition-colors font-label text-label-md disabled:opacity-50 disabled:cursor-not-allowed'
+        >
+          <span className='material-symbols-outlined text-[18px]'>add</span>
+          <span>Agregar Servidor Polivalente</span>
+        </button>
+      </div>
+
+      {servidoresPolivalentes.length === 0 ? (
+        <div className='rounded border border-dashed border-light-outline-variant bg-light-surface-container-low/60 px-gutter-xl py-gutter-lg text-center'>
+          <p className='font-body text-body-md text-light-on-surface-variant'>
+            No hay servidores polivalentes configurados. Agrega uno si deseas
+            compartir un servidor de refuerzo entre varios servicios.
+          </p>
+        </div>
+      ) : (
+        <div className='flex flex-col gap-gutter-lg'>
+          {servidoresPolivalentes.map((pol) => {
+            const serviciosAsignados = (pol.asignaciones || [])
+              .map((a) => servicios.find((s) => s.id === a.servicio_id))
+              .filter(Boolean);
+
+            const updateAsig = (asigActualizada) => {
+              onActualizarPolivalente({
+                ...pol,
+                asignaciones: pol.asignaciones.map((a) =>
+                  a.id === asigActualizada.id ? asigActualizada : a
+                ),
+              });
+            };
+
+            return (
+              <article
+                key={pol.id}
+                className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-lg'
+              >
+                {/* Header del polivalente */}
+                <div className='flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+                  <div className='flex items-center gap-gutter-sm flex-1 min-w-[220px]'>
+                    <span className='material-symbols-outlined text-[20px] text-light-secondary'>
+                      transfer_within_a_station
+                    </span>
+                    <input
+                      type='text'
+                      value={pol.nombre}
+                      aria-label='Nombre del servidor polivalente'
+                      onChange={(e) =>
+                        onActualizarPolivalente({
+                          ...pol,
+                          nombre: e.target.value,
+                        })
+                      }
+                      className='flex-1 rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1 font-title text-title-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                  </div>
+
+                  <div className='flex items-center gap-gutter-md'>
+                    <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface'>
+                      <input
+                        type='checkbox'
+                        checked={pol.activo !== false}
+                        onChange={(e) =>
+                          onActualizarPolivalente({
+                            ...pol,
+                            activo: e.target.checked,
+                          })
+                        }
+                        className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                      />
+                      <span>Activo</span>
+                    </label>
+
+                    <button
+                      type='button'
+                      onClick={() => onEliminarPolivalente(pol.id)}
+                      aria-label={`Eliminar ${pol.nombre}`}
+                      className='inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 hover:bg-light-error-container transition-colors'
+                    >
+                      <span className='material-symbols-outlined text-[18px]'>
+                        delete
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tiempo de traslado */}
+                <div className='rounded border border-light-outline-variant/60 bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-sm'>
+                  <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface'>
+                    <input
+                      type='checkbox'
+                      checked={Boolean(pol.tiempo_traslado_habilitado)}
+                      onChange={(e) =>
+                        onActualizarPolivalente({
+                          ...pol,
+                          tiempo_traslado_habilitado: e.target.checked,
+                        })
+                      }
+                      className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                    />
+                    <span>
+                      Aplicar tiempo de traslado al cambiar de un servicio a
+                      otro distinto
+                    </span>
+                  </label>
+
+                  {pol.tiempo_traslado_habilitado && (
+                    <DistributionFieldGroup
+                      compact
+                      label='Distribución de tiempo de traslado'
+                      value={pol.distribucion_traslado}
+                      unidadTiempo={unidadTiempo}
+                      onChange={(dist) =>
+                        onActualizarPolivalente({
+                          ...pol,
+                          distribucion_traslado: dist,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+
+                {/* Asignaciones de servicios */}
+                <div className='flex flex-col gap-gutter-md'>
+                  <div className='flex items-center justify-between'>
+                    <h3 className='font-label text-label-lg text-light-on-surface'>
+                      Servicios asignados (orden de prioridad)
+                    </h3>
+                    <button
+                      type='button'
+                      onClick={() => {
+                        const asignadosIds = new Set(
+                          pol.asignaciones.map((a) => a.servicio_id)
+                        );
+                        const siguiente =
+                          servicios.find((s) => !asignadosIds.has(s.id)) ||
+                          servicios[0];
+                        if (!siguiente) return;
+                        onActualizarPolivalente({
+                          ...pol,
+                          asignaciones: [
+                            ...pol.asignaciones,
+                            crearAsignacionPolivalentePorDefecto(
+                              siguiente.id,
+                              unidadTiempo,
+                              pol.asignaciones.length + 1
+                            ),
+                          ],
+                        });
+                      }}
+                      className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
+                    >
+                      <span className='material-symbols-outlined text-[16px]'>
+                        add
+                      </span>
+                      <span>Asignar servicio</span>
+                    </button>
+                  </div>
+
+                  {pol.asignaciones.length === 0 ? (
+                    <p className='font-body text-body-sm text-light-on-surface-variant italic'>
+                      Agrega al menos un servicio para definir qué colas y
+                      solicitudes atiende este polivalente.
+                    </p>
+                  ) : (
+                    pol.asignaciones.map((asig) => {
+                      const srvObj = servicios.find(
+                        (s) => s.id === asig.servicio_id
+                      );
+                      return (
+                        <div
+                          key={asig.id}
+                          className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md'
+                        >
+                          <div className='grid grid-cols-1 md:grid-cols-[1fr_130px_auto] gap-gutter-sm items-end'>
+                            <label className='flex flex-col gap-1'>
+                              <span className='font-label text-label-sm text-light-on-surface-variant'>
+                                Servicio
+                              </span>
+                              <select
+                                value={asig.servicio_id}
+                                onChange={(e) =>
+                                  updateAsig({
+                                    ...asig,
+                                    servicio_id: e.target.value,
+                                    colas_ids: [],
+                                    tipos_solicitud_ids: [],
+                                    tiempos_por_solicitud: {},
+                                  })
+                                }
+                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                              >
+                                <option value=''>
+                                  Selecciona un servicio...
+                                </option>
+                                {servicios.map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.nombre}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+
+                            <label className='flex flex-col gap-1'>
+                              <span className='font-label text-label-sm text-light-on-surface-variant'>
+                                Prioridad (1 = máx.)
+                              </span>
+                              <input
+                                type='number'
+                                min='1'
+                                value={asig.prioridad}
+                                onChange={(e) =>
+                                  updateAsig({
+                                    ...asig,
+                                    prioridad:
+                                      e.target.value === ''
+                                        ? 1
+                                        : Number(e.target.value),
+                                  })
+                                }
+                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm text-light-on-surface'
+                              />
+                            </label>
+
+                            <button
+                              type='button'
+                              onClick={() =>
+                                onActualizarPolivalente({
+                                  ...pol,
+                                  asignaciones: pol.asignaciones.filter(
+                                    (a) => a.id !== asig.id
+                                  ),
+                                })
+                              }
+                              aria-label='Quitar asignación'
+                              className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
+                            >
+                              <span className='material-symbols-outlined text-[18px]'>
+                                delete
+                              </span>
+                            </button>
+                          </div>
+
+                          {srvObj && (
+                            <>
+                              {srvObj.colas.length > 1 && (
+                                <div>
+                                  <span className='font-label text-label-sm text-light-on-surface-variant block mb-1'>
+                                    Colas habilitadas (vacío = atiende todas)
+                                  </span>
+                                  <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
+                                    {srvObj.colas.map((cola) => (
+                                      <label
+                                        key={cola.id}
+                                        className='inline-flex items-center gap-1.5 cursor-pointer font-body text-body-sm text-light-on-surface'
+                                      >
+                                        <input
+                                          type='checkbox'
+                                          checked={(
+                                            asig.colas_ids || []
+                                          ).includes(cola.id)}
+                                          onChange={() =>
+                                            handleToggleServicioLista(
+                                              asig,
+                                              'colas_ids',
+                                              cola.id,
+                                              updateAsig
+                                            )
+                                          }
+                                          className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                                        />
+                                        <span>{cola.nombre}</span>
+                                      </label>
+                                    ))}
+                                  </div>
+                                </div>
+                              )}
+
+                              {srvObj.tipos_solicitud_habilitado &&
+                                srvObj.tipos_solicitud.length > 0 && (
+                                  <div className='flex flex-col gap-gutter-xs'>
+                                    <span className='font-label text-label-sm text-light-on-surface-variant'>
+                                      Solicitudes que atiende (vacío = todas)
+                                    </span>
+                                    <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
+                                      {srvObj.tipos_solicitud.map((sol) => (
+                                        <label
+                                          key={sol.id}
+                                          className='inline-flex items-center gap-1.5 cursor-pointer font-body text-body-sm text-light-on-surface'
+                                        >
+                                          <input
+                                            type='checkbox'
+                                            checked={(
+                                              asig.tipos_solicitud_ids || []
+                                            ).includes(sol.id)}
+                                            onChange={() =>
+                                              handleToggleServicioLista(
+                                                asig,
+                                                'tipos_solicitud_ids',
+                                                sol.id,
+                                                updateAsig
+                                              )
+                                            }
+                                            className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                                          />
+                                          <span>{sol.nombre}</span>
+                                        </label>
+                                      ))}
+                                    </div>
+
+                                    <label className='inline-flex items-center gap-2 mt-1 cursor-pointer font-label text-label-sm text-light-on-surface'>
+                                      <input
+                                        type='checkbox'
+                                        checked={Boolean(
+                                          asig.usar_tiempo_por_solicitud
+                                        )}
+                                        onChange={(e) =>
+                                          updateAsig({
+                                            ...asig,
+                                            usar_tiempo_por_solicitud:
+                                              e.target.checked,
+                                          })
+                                        }
+                                        className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                                      />
+                                      <span>
+                                        Configurar tiempo de atención específico
+                                        por tipo de solicitud
+                                      </span>
+                                    </label>
+                                  </div>
+                                )}
+
+                              {asig.usar_tiempo_por_solicitud &&
+                              srvObj.tipos_solicitud_habilitado ? (
+                                <div className='flex flex-col gap-gutter-sm pl-gutter-md border-l-2 border-light-primary/30'>
+                                  {(asig.tipos_solicitud_ids?.length > 0
+                                    ? srvObj.tipos_solicitud.filter((s) =>
+                                        asig.tipos_solicitud_ids.includes(s.id)
+                                      )
+                                    : srvObj.tipos_solicitud
+                                  ).map((sol) => (
+                                    <DistributionFieldGroup
+                                      key={sol.id}
+                                      compact
+                                      label={`Atención · ${sol.nombre}`}
+                                      value={
+                                        asig.tiempos_por_solicitud?.[sol.id] ||
+                                        asig.distribucion_atencion
+                                      }
+                                      unidadTiempo={unidadTiempo}
+                                      onChange={(dist) =>
+                                        updateAsig({
+                                          ...asig,
+                                          tiempos_por_solicitud: {
+                                            ...(asig.tiempos_por_solicitud ||
+                                              {}),
+                                            [sol.id]: dist,
+                                          },
+                                        })
+                                      }
+                                    />
+                                  ))}
+                                </div>
+                              ) : (
+                                <DistributionFieldGroup
+                                  compact
+                                  mostrarTasaEquivalente
+                                  label='Tiempo de atención en este servicio'
+                                  value={asig.distribucion_atencion}
+                                  unidadTiempo={unidadTiempo}
+                                  onChange={(dist) =>
+                                    updateAsig({
+                                      ...asig,
+                                      distribucion_atencion: dist,
+                                    })
+                                  }
+                                />
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Interrupciones propias del polivalente */}
+                <div className='border-t border-light-surface-container-high pt-gutter-md flex flex-col gap-gutter-sm'>
+                  <h3 className='font-label text-label-lg text-light-on-surface'>
+                    Interrupciones de este servidor polivalente
+                  </h3>
+                  <InterruptionListEditor
+                    interrupciones={pol.interrupciones || []}
+                    onChange={(ints) =>
+                      onActualizarPolivalente({ ...pol, interrupciones: ints })
+                    }
+                    modo='polivalente'
+                    unidadTiempo={unidadTiempo}
+                    serviciosAsignadosPolivalente={serviciosAsignados}
+                  />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
