@@ -1,1222 +1,1497 @@
 /**
- * Motor principal de simulación de eventos discretos para colas multiservicio.
- * Gestiona la agenda de eventos, prioridades (preemptiva y no preemptiva),
- * ausencias periódicas de servidores, servicios subsiguientes y generación de métricas.
+ * Motor unificado de simulación de eventos discretos de QueueLab.
+ * Ejecuta una única corrida sobre todos los servicios configurados en horas,
+ * soportando múltiples colas, prioridad preemptiva (On-hold), bloqueo HoL por
+ * tipo de solicitud, servidores heterogéneos y polivalentes (en_transito + interrupciones
+ * parciales), interrupciones locales/globales con contingencia/suplencia,
+ * capacidad global, servicios sin llegadas directas, abandono y disconformidad.
  */
-
-import { generarAleatorio, generadorExponencial } from './generadores.js';
-import { abreviaciones } from './config.js';
+import { MIN_TIEMPO_POSITIVO } from '../utils/distributions.js';
 import {
-  setNullsFila,
-  generarMetricas,
-  encontrarProximoEvento,
-  encontrarClienteMasAntiguo,
-  generarPlantillaFila,
+  generarAleatorio,
+  generarTiempoContinuo,
+} from './generadores.js';
+import {
+  cancelarEvento,
+  capturarInstantaneaFila,
+  extraerClienteCompatible,
+  extraerProximoEvento,
+  generarMetricasFinales,
   generarPlantillaCabeceras,
+  polivalentePuedeAtender,
+  programarEvento,
+  resolverDistribucionAtencion,
+  seleccionarPorPorcentaje,
+  servidorDedicadoPuedeAtender,
+  sortearDuracionInterrupcion,
 } from './helpers.js';
 
-const SAFEGUARD_MAX_ITERATIONS = 2000000;
+const SAFEGUARD_MAX_ITERATIONS = 200000;
 
-// ==================== UTILIDADES DE CONFIGURACIÓN Y ESTADO ====================
+const construirMundoSimulacion = (config) => {
+  const agenda = { seq: 0, lista: [] };
+  const serviciosPorId = {};
+  const servidoresPorId = {};
+  let clienteSeq = 0;
 
-/**
- * Realiza una copia profunda rápida de objetos planos y arreglos del estado.
- * @param {*} valor - Valor u objeto a clonar.
- * @returns {*} Copia independiente del valor.
- */
-const clonarEstado = (valor) => {
-  if (valor === null || typeof valor !== 'object') {
-    return valor;
-  }
+  const serviciosRuntime = (config.servicios || []).map((srvDef) => {
+    const colasOriginales = (srvDef.colas || []).map((c) => ({
+      ...c,
+      clientes: [],
+      atendidos: 0,
+      ingresosACola: 0,
+      atendidosDirectos: 0,
+      abandonos: 0,
+      rechazados: 0,
+      disconformes: 0,
+      longitudMaxima: 0,
+      esperaAcumulada: 0,
+    }));
 
-  if (Array.isArray(valor)) {
-    return valor.map(clonarEstado);
-  }
+    const colasPorId = {};
+    colasOriginales.forEach((c) => {
+      colasPorId[c.id] = c;
+    });
+    const colasOrdenadas = [...colasOriginales].sort(
+      (a, b) => a.prioridad - b.prioridad
+    );
 
-  const copia = {};
-  Object.keys(valor).forEach((key) => {
-    copia[key] = clonarEstado(valor[key]);
-  });
-  return copia;
-};
+    const distribucionDefault = srvDef.servidores?.distribucion_atencion || {
+      distribucion: 'exponencial',
+      params: { media: 0.1 },
+    };
 
-/**
- * Indica si un servicio tiene habilitada la gestión de prioridades.
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {boolean}
- */
-const tieneConfiguracionPrioridad = (servicioKey, config) =>
-  Boolean(config.servicios?.[servicioKey]?.configuracion_especial?.prioridad);
+    const dedicados =
+      srvDef.servidores?.modo === 'heterogeneo'
+        ? (srvDef.servidores.heterogeneos || []).map((h) => ({
+            id: h.id,
+            nombre: h.nombre,
+            servicioId: srvDef.id,
+            esPolivalente: false,
+            esHeterogeneo: true,
+            estado: 'libre',
+            clienteActual: null,
+            finEventoHora: null,
+            eventoFinAtencion: null,
+            onHoldStack: [],
+            bloqueos: new Set(),
+            bloqueosPendientes: [],
+            suplenciasActivas: [],
+            capacidadColasHabilitada: Boolean(h.capacidad_colas_habilitada),
+            colasAsignadasIds: new Set(h.colas_asignadas_ids || []),
+            tiposSolicitudRequeridos: Boolean(srvDef.tipos_solicitud_habilitado),
+            tiposSolicitudIds: new Set(h.tipos_solicitud_habilitados_ids || []),
+            usarTiempoPorSolicitud: Boolean(h.usar_tiempo_por_solicitud),
+            tiemposPorSolicitud: h.tiempos_por_solicitud || {},
+            distribucionAtencion: h.distribucion_atencion || distribucionDefault,
+            tiempoOcupado: 0,
+            tiempoOcioso: 0,
+            tiempoInterrumpido: 0,
+            clientesAtendidos: 0,
+            instanteInterrupcionPermanente: null,
+          }))
+        : Array.from(
+            { length: Math.max(1, parseInt(srvDef.servidores?.cantidad, 10) || 1) },
+            (_, idx) => ({
+              id: `${srvDef.id}::srv_${idx + 1}`,
+              nombre: `Servidor ${idx + 1}`,
+              servicioId: srvDef.id,
+              esPolivalente: false,
+              esHeterogeneo: false,
+              estado: 'libre',
+              clienteActual: null,
+              finEventoHora: null,
+              eventoFinAtencion: null,
+              onHoldStack: [],
+              bloqueos: new Set(),
+              bloqueosPendientes: [],
+              suplenciasActivas: [],
+              capacidadColasHabilitada: false,
+              colasAsignadasIds: new Set(),
+              tiposSolicitudRequeridos: false,
+              tiposSolicitudIds: new Set(),
+              usarTiempoPorSolicitud: false,
+              tiemposPorSolicitud: {},
+              distribucionAtencion: distribucionDefault,
+              tiempoOcupado: 0,
+              tiempoOcioso: 0,
+              tiempoInterrumpido: 0,
+              clientesAtendidos: 0,
+              instanteInterrupcionPermanente: null,
+            })
+          );
 
-/**
- * Indica si un servicio utiliza prioridad preemptiva (interrupción de atención).
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {boolean}
- */
-const esPrioridadPreemptiva = (servicioKey, config) =>
-  config.servicios?.[servicioKey]?.configuracion_especial?.tipo_prioridad ===
-  'preemptiva';
+    dedicados.forEach((d) => {
+      servidoresPorId[d.id] = d;
+    });
 
-/**
- * Obtiene la probabilidad (en [0, 1]) de que un cliente tenga prioridad alta.
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {number} Probabilidad decimal (por defecto 0.2).
- */
-const obtenerPorcentajePrioridad = (servicioKey, config) => {
-  const porcentaje =
-    config.servicios?.[servicioKey]?.configuracion_especial
-      ?.porcentaje_prioridad;
-  return porcentaje ? porcentaje / 100 : 0.2;
-};
-
-/**
- * Retorna la configuración especial de ausencia si el servicio posee
- * al menos un servidor periódico con tiempos válidos.
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {object|null} Configuración especial del servicio o `null`.
- */
-const tieneConfiguracionAusencia = (servicioKey, config) => {
-  const configEspecial = config.servicios?.[servicioKey]?.configuracion_especial;
-  const servidoresPeriodicos = configEspecial?.servidores_periodicos;
-
-  if (!configEspecial?.ausencia || !servidoresPeriodicos?.length) {
-    return null;
-  }
-
-  const tieneConfigValida = servidoresPeriodicos.some(
-    (servidor) =>
-      servidor.duracion_de_ausencia > 0 || servidor.intervalo_de_ausencia > 0
-  );
-
-  return tieneConfigValida ? configEspecial : null;
-};
-
-/**
- * Retorna la configuración especial si el servicio deriva a servicios subsiguientes.
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {object|null} Configuración especial o `null`.
- */
-const tieneConfiguracionSubsiguiente = (servicioKey, config) => {
-  const configEspecial = config.servicios?.[servicioKey]?.configuracion_especial;
-  return configEspecial?.subsiguiente ? configEspecial : null;
-};
-
-/**
- * Obtiene la lista de servicios subsiguientes configurados para un servicio.
- * @param {string} servicioKey - Clave del servicio.
- * @param {object} config - Configuración de la simulación.
- * @returns {object[]} Arreglo de reglas `{ servicio, porcentaje }`.
- */
-const obtenerServiciosSubsiguientes = (servicioKey, config) =>
-  config.servicios?.[servicioKey]?.configuracion_especial
-    ?.servicios_subsiguientes || [];
-
-/**
- * Selecciona un servicio subsiguiente usando un aleatorio uniforme y los
- * porcentajes acumulados configurados.
- * @param {number} rnd - Número aleatorio en [0, 1).
- * @param {object[]} serviciosSubsiguientes - Reglas de derivación.
- * @returns {string} Clave/nombre del servicio seleccionado o `'Ninguno'`.
- */
-const seleccionarServicioSubsiguiente = (rnd, serviciosSubsiguientes) => {
-  const porcentajeRnd = rnd * 100;
-  let acumulado = 0;
-
-  for (const servicioConfig of serviciosSubsiguientes) {
-    acumulado += parseFloat(servicioConfig.porcentaje || 0);
-    if (porcentajeRnd <= acumulado) {
-      return servicioConfig.servicio;
+    const estadisticasPorSolicitud = {};
+    if (srvDef.tipos_solicitud_habilitado && srvDef.tipos_solicitud?.length > 0) {
+      srvDef.tipos_solicitud.forEach((s) => {
+        estadisticasPorSolicitud[s.id] = {
+          id: s.id,
+          nombre: s.nombre,
+          atendidos: 0,
+          tiempoAtencionAcumulado: 0,
+        };
+      });
+    } else {
+      estadisticasPorSolicitud.__estandar__ = {
+        id: '__estandar__',
+        nombre: 'Estándar',
+        atendidos: 0,
+        tiempoAtencionAcumulado: 0,
+      };
     }
-  }
 
-  return 'Ninguno';
+    const runtimeSrv = {
+      ...srvDef,
+      tieneLlegadasDirectas: srvDef.llegadas?.distribucion !== 'ninguna',
+      proximaLlegadaHora: null,
+      distribucionDefault,
+      colasOriginales,
+      colasOrdenadas,
+      colasPorId,
+      servidoresDedicados: dedicados,
+      estadisticasPorSolicitud,
+      atendidos: 0,
+      abandonos: 0,
+      rechazadosLocales: 0,
+      rechazadosGlobales: 0,
+      disconformes: 0,
+    };
+    serviciosPorId[srvDef.id] = runtimeSrv;
+    return runtimeSrv;
+  });
+
+  const polivalentesRuntime = (config.servidores_polivalentes || []).map((pol) => {
+    const asignacionesOrdenadas = [...(pol.asignaciones || [])]
+      .sort((a, b) => (a.prioridad || 1) - (b.prioridad || 1))
+      .map((a) => ({
+        ...a,
+        colasIds: new Set(a.colas_ids || []),
+        tiposSolicitudIds: new Set(a.tipos_solicitud_ids || []),
+      }));
+
+    const asignacionesPorServicio = {};
+    asignacionesOrdenadas.forEach((a) => {
+      asignacionesPorServicio[a.servicio_id] = a;
+    });
+
+    const polRt = {
+      id: pol.id,
+      nombre: pol.nombre,
+      esPolivalente: true,
+      tiempo_traslado_habilitado: Boolean(pol.tiempo_traslado_habilitado),
+      distribucion_traslado: pol.distribucion_traslado,
+      asignacionesOrdenadas,
+      asignacionesPorServicio,
+      interrupciones: pol.interrupciones || [],
+      estado: 'libre',
+      estadoPrevio: null,
+      servicioActualId: null,
+      servicioActualNombre: null,
+      trasladoDestinoId: null,
+      trasladoDestinoNombre: null,
+      tiempoTransitoRemanente: 0,
+      eventoFinTraslado: null,
+      clienteActual: null,
+      finEventoHora: null,
+      eventoFinAtencion: null,
+      onHoldStack: [],
+      bloqueos: new Set(),
+      bloqueosPendientes: [],
+      serviciosAusentesPorBloqueo: {},
+      serviciosAusentes: new Set(),
+      suplenciasActivas: [],
+      tiempoOcupado: 0,
+      tiempoOcioso: 0,
+      tiempoEnTransito: 0,
+      tiempoInterrumpido: 0,
+      clientesAtendidos: 0,
+      trasladosRealizados: 0,
+      instanteInterrupcionPermanente: null,
+    };
+    servidoresPorId[pol.id] = polRt;
+    return polRt;
+  });
+
+  return {
+    agenda,
+    serviciosRuntime,
+    serviciosPorId,
+    polivalentesRuntime,
+    servidoresPorId,
+    clientesEnSistema: 0,
+    capacidadGlobal: config.simulacion?.capacidad_global_sistema ?? Infinity,
+    rechazadosCapacidadGlobal: 0,
+    siguienteNumeroCliente: () => {
+      clienteSeq += 1;
+      return clienteSeq;
+    },
+    llegadaActualPorServicio: {},
+    derivacionActualPorServicio: {},
+    interrupcionesActivasMeta: {},
+    instInterrupcionSeq: 0,
+  };
 };
 
-/**
- * Extrae el índice base 0 de un identificador `servidor_periodico_N`.
- * @param {string} servidorId - Identificador del servidor periódico.
- * @returns {number} Índice del servidor en el arreglo de configuración.
- */
-const obtenerIndiceServidorPeriodico = (servidorId) => {
-  const match = String(servidorId).match(/servidor_periodico_(\d+)/);
-  return match ? parseInt(match[1], 10) - 1 : 0;
+const acumularTiemposMundo = (mundo, nuevoReloj, relojAnterior) => {
+  const dt = Math.max(0, nuevoReloj - relojAnterior);
+  if (dt <= 0) return;
+
+  mundo.serviciosRuntime.forEach((srv) => {
+    srv.servidoresDedicados.forEach((d) => {
+      if (d.estado === 'ocupado') d.tiempoOcupado += dt;
+      else if (d.estado === 'ausente') d.tiempoInterrumpido += dt;
+      else d.tiempoOcioso += dt;
+    });
+  });
+
+  mundo.polivalentesRuntime.forEach((pol) => {
+    if (pol.estado === 'ocupado') pol.tiempoOcupado += dt;
+    else if (pol.estado === 'en_transito') pol.tiempoEnTransito += dt;
+    else if (pol.estado === 'ausente') pol.tiempoInterrumpido += dt;
+    else pol.tiempoOcioso += dt;
+  });
 };
 
-/**
- * Genera una abreviatura única a partir del nombre o clave de un servicio.
- * @param {string} nombre - Nombre o clave del servicio.
- * @param {object} [abreviacionesExistentes=abreviaciones] - Mapa de abreviaciones en uso.
- * @returns {string} Abreviatura única de hasta 5 caracteres.
- */
-export const generarAbreviaturaUnica = (
-  nombre,
-  abreviacionesExistentes = abreviaciones
+const cancelarTimersDeCliente = (cliente) => {
+  cancelarEvento(cliente.eventoAbandono);
+  cancelarEvento(cliente.eventoDisconformidad);
+  cliente.eventoAbandono = null;
+  cliente.eventoDisconformidad = null;
+};
+
+const recalcularServiciosAusentesPolivalente = (pol) => {
+  const combinados = new Set();
+  Object.values(pol.serviciosAusentesPorBloqueo).forEach((setIds) => {
+    setIds.forEach((id) => combinados.add(id));
+  });
+  pol.serviciosAusentes = combinados;
+};
+
+const iniciarAtencionEnRecurso = (
+  mundo,
+  recurso,
+  cliente,
+  cola,
+  srvRuntime,
+  reloj,
+  tiempoRemanente = null
 ) => {
-  const palabras = nombre
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .split(/[\s_]+/)
-    .filter((palabra) => palabra.length > 0);
+  cancelarTimersDeCliente(cliente);
 
-  let base = palabras
-    .map((palabra) => palabra.charAt(0).toUpperCase())
-    .join('')
-    .substring(0, 5);
-
-  if (base.length < 2 && palabras.length > 0) {
-    base = palabras[0].substring(0, 3).toUpperCase();
+  if (cliente.esperoEnCola && tiempoRemanente === null) {
+    cola.esperaAcumulada += Math.max(0, reloj - cliente.horaIngresoCola);
+    cliente.esperoEnCola = false;
   }
 
-  const valoresEnUso = new Set(Object.values(abreviacionesExistentes));
-  let abreviatura = base;
-  let contador = 1;
-
-  while (valoresEnUso.has(abreviatura)) {
-    const prefijo = base.length >= 4 ? base.substring(0, 3) : base;
-    abreviatura = `${prefijo}${contador}`;
-    contador += 1;
+  let duracion = tiempoRemanente;
+  if (duracion === null) {
+    const dist = resolverDistribucionAtencion(
+      recurso,
+      srvRuntime,
+      cliente.tipoSolicitudId,
+      mundo.servidoresPorId
+    );
+    duracion = generarTiempoContinuo(dist).value;
   }
+  duracion = Math.max(MIN_TIEMPO_POSITIVO, duracion);
 
-  return abreviatura;
-};
+  const finHora = reloj + duracion;
+  recurso.estado = 'ocupado';
+  recurso.servicioActualId = srvRuntime.id;
+  recurso.servicioActualNombre = srvRuntime.nombre;
+  recurso.clienteActual = {
+    cliente,
+    cola,
+    srvRuntime,
+    duracionPlaneada: duracion,
+    horaInicio: reloj,
+  };
+  recurso.finEventoHora = finHora;
 
-/**
- * Obtiene la abreviatura de un servicio desde el mapa local de la simulación.
- * @param {string} servicio - Clave del servicio.
- * @param {object} mapaAbreviaciones - Mapa local de abreviaciones.
- * @returns {string} Abreviatura del servicio.
- */
-const obtenerAbreviacion = (servicio, mapaAbreviaciones) =>
-  mapaAbreviaciones[servicio] || servicio.substring(0, 3);
-
-/**
- * Busca todos los servidores actualmente libres de un servicio en la fila dada.
- * @param {string} nombreServicio - Clave del servicio.
- * @param {object} fila - Fila actual del vector de estado.
- * @returns {string[]} Identificadores de servidores con estado `'libre'`.
- */
-export const encontrarServidoresLibres = (nombreServicio, fila) => {
-  const servidoresLibres = [];
-
-  Object.entries(fila[nombreServicio].servidores).forEach(([clave, valor]) => {
-    if (clave.includes('servidor') && valor.estado === 'libre') {
-      servidoresLibres.push(clave);
-    }
+  recurso.eventoFinAtencion = programarEvento(mundo.agenda, {
+    tipo: recurso.esPolivalente ? 'fin_atencion_polivalente' : 'fin_atencion',
+    hora: finHora,
+    nombre: `fin_atencion_${srvRuntime.key}_${recurso.nombre}_c${cliente.numero}`,
+    recursoId: recurso.id,
+    servicioId: srvRuntime.id,
   });
-
-  return servidoresLibres;
 };
 
-// ==================== HELPERS DE AGENDA Y COLAS ====================
+const pausarClienteEnOnHold = (recurso, reloj) => {
+  if (!recurso.clienteActual) return;
+  cancelarEvento(recurso.eventoFinAtencion);
+  recurso.eventoFinAtencion = null;
 
-/**
- * Acumula el tiempo de ocupación de los servidores entre la fila previa y la actual.
- * @param {object} fila - Fila actual del vector de estado.
- * @param {object|null} filaPrevia - Fila del paso anterior.
- * @param {string[]} todosLosServicios - Claves de los servicios simulados.
- */
-const acumularTiemposOcupacion = (fila, filaPrevia, todosLosServicios) => {
-  if (!filaPrevia) return;
+  const { cliente, cola, srvRuntime } = recurso.clienteActual;
+  const restante = Math.max(
+    MIN_TIEMPO_POSITIVO,
+    (recurso.finEventoHora ?? reloj) - reloj
+  );
+  recurso.onHoldStack.push({
+    cliente,
+    cola,
+    srvRuntime,
+    tiempoRemanente: restante,
+  });
+  recurso.clienteActual = null;
+  recurso.finEventoHora = null;
+};
 
-  const deltaTime = fila.reloj - filaPrevia.reloj;
-  if (deltaTime <= 0) return;
+const iniciarTrasladoPolivalente = (
+  mundo,
+  pol,
+  srvDestino,
+  reloj,
+  duracionForzada = null
+) => {
+  const dur =
+    duracionForzada !== null
+      ? duracionForzada
+      : generarTiempoContinuo(pol.distribucion_traslado).value;
+  const finHora = reloj + Math.max(MIN_TIEMPO_POSITIVO, dur);
 
-  todosLosServicios.forEach((servicio) => {
-    const servidoresActuales = fila[servicio]?.servidores;
-    const servidoresPrevios = filaPrevia[servicio]?.servidores;
+  pol.estado = 'en_transito';
+  pol.trasladoDestinoId = srvDestino.id;
+  pol.trasladoDestinoNombre = srvDestino.nombre;
+  pol.finEventoHora = finHora;
+  if (duracionForzada === null) {
+    pol.trasladosRealizados += 1;
+  }
 
-    if (!servidoresActuales || !servidoresPrevios) return;
-    if (servidoresActuales.tiempos_de_ocupacion_acumulados === undefined) {
+  pol.eventoFinTraslado = programarEvento(mundo.agenda, {
+    tipo: 'fin_traslado_polivalente',
+    hora: finHora,
+    nombre: `fin_traslado_${pol.nombre}_${srvDestino.key}`,
+    polId: pol.id,
+  });
+};
+
+const servicioTieneClienteCompatibleParaPolivalente = (srvRuntime, pol) => {
+  const colasOrdenadas = srvRuntime.colasOrdenadas;
+  for (let c = 0; c < colasOrdenadas.length; c += 1) {
+    const cola = colasOrdenadas[c];
+    for (let i = 0; i < cola.clientes.length; i += 1) {
+      const cl = cola.clientes[i];
+      if (
+        polivalentePuedeAtender(pol, srvRuntime.id, cola.id, cl.tipoSolicitudId) ||
+        pol.suplenciasActivas.some((s) => s.servicioId === srvRuntime.id)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+const despacharPolivalenteLibre = (mundo, pol, reloj) => {
+  if (pol.estado !== 'libre' || pol.bloqueos.size > 0) return false;
+
+  // Evaluar primero sus servicios asignados por prioridad ascendente, luego suplencias activas
+  const candidatos = [
+    ...pol.asignacionesOrdenadas.map((a) => ({
+      servicioId: a.servicio_id,
+      esSuplente: false,
+    })),
+    ...pol.suplenciasActivas.map((s) => ({
+      servicioId: s.servicioId,
+      esSuplente: true,
+    })),
+  ];
+
+  for (let i = 0; i < candidatos.length; i += 1) {
+    const { servicioId, esSuplente } = candidatos[i];
+    if (pol.serviciosAusentes.has(servicioId)) continue;
+    const srvRuntime = mundo.serviciosPorId[servicioId];
+    if (!srvRuntime) continue;
+    if (!servicioTieneClienteCompatibleParaPolivalente(srvRuntime, pol)) {
+      continue;
+    }
+
+    const requiereTraslado =
+      pol.tiempo_traslado_habilitado &&
+      pol.servicioActualId !== null &&
+      pol.servicioActualId !== srvRuntime.id;
+
+    if (requiereTraslado) {
+      iniciarTrasladoPolivalente(mundo, pol, srvRuntime, reloj);
+      return true;
+    }
+
+    const match = extraerClienteCompatible(srvRuntime, pol, esSuplente);
+    if (match) {
+      if (pol.servicioActualId === null) {
+        pol.servicioActualId = srvRuntime.id;
+      }
+      iniciarAtencionEnRecurso(
+        mundo,
+        pol,
+        match.cliente,
+        match.cola,
+        srvRuntime,
+        reloj
+      );
+      return true;
+    }
+  }
+
+  pol.estado = 'libre';
+  pol.finEventoHora = null;
+  return false;
+};
+
+const intentarDespacharPolivalenteHaciaServicio = (
+  mundo,
+  pol,
+  srvRuntime,
+  reloj
+) => {
+  if (
+    pol.estado !== 'libre' ||
+    pol.bloqueos.size > 0 ||
+    pol.serviciosAusentes.has(srvRuntime.id)
+  ) {
+    return false;
+  }
+  const asignado = Boolean(pol.asignacionesPorServicio[srvRuntime.id]);
+  const suplente = pol.suplenciasActivas.some(
+    (s) => s.servicioId === srvRuntime.id
+  );
+  if (!asignado && !suplente) return false;
+  if (!servicioTieneClienteCompatibleParaPolivalente(srvRuntime, pol)) {
+    return false;
+  }
+
+  const requiereTraslado =
+    pol.tiempo_traslado_habilitado &&
+    pol.servicioActualId !== null &&
+    pol.servicioActualId !== srvRuntime.id;
+
+  if (requiereTraslado) {
+    iniciarTrasladoPolivalente(mundo, pol, srvRuntime, reloj);
+    return true;
+  }
+
+  const match = extraerClienteCompatible(srvRuntime, pol, suplente);
+  if (match) {
+    if (pol.servicioActualId === null) {
+      pol.servicioActualId = srvRuntime.id;
+    }
+    iniciarAtencionEnRecurso(
+      mundo,
+      pol,
+      match.cliente,
+      match.cola,
+      srvRuntime,
+      reloj
+    );
+    return true;
+  }
+  return false;
+};
+
+const reanudarOAtenderEnDedicado = (mundo, srv, reloj) => {
+  // Si tiene interrupciones no preemptivas pendientes que siguen vigentes
+  while (srv.bloqueosPendientes.length > 0) {
+    const pend = srv.bloqueosPendientes.shift();
+    if (pend.esPermanente || pend.finHora > reloj) {
+      srv.bloqueos.add(pend.instId);
+      srv.finEventoHora = pend.esPermanente ? Infinity : pend.finHora;
+      if (pend.esPermanente && srv.instanteInterrupcionPermanente === null) {
+        srv.instanteInterrupcionPermanente = reloj;
+      }
+    }
+  }
+
+  if (srv.bloqueos.size > 0) {
+    srv.estado = 'ausente';
+    return;
+  }
+
+  const propioSrv = mundo.serviciosPorId[srv.servicioId];
+
+  // Regla §1: Priorizar cliente en On-hold (o cliente en cola de mayor prioridad)
+  if (srv.onHoldStack.length > 0) {
+    const topHold = srv.onHoldStack[srv.onHoldStack.length - 1];
+    // Verificar si en el servicio propio hay un cliente esperando en una cola de MAYOR prioridad (número menor)
+    if (propioSrv && propioSrv.prioridad_preemptiva) {
+      for (let i = 0; i < propioSrv.colasOrdenadas.length; i += 1) {
+        const cola = propioSrv.colasOrdenadas[i];
+        if (cola.prioridad >= topHold.cola.prioridad) break;
+        if (cola.clientes.length > 0) {
+          const match = extraerClienteCompatible(propioSrv, srv, false);
+          if (match) {
+            iniciarAtencionEnRecurso(
+              mundo,
+              srv,
+              match.cliente,
+              match.cola,
+              propioSrv,
+              reloj
+            );
+            return;
+          }
+        }
+      }
+    }
+
+    const resumeItem = srv.onHoldStack.pop();
+    iniciarAtencionEnRecurso(
+      mundo,
+      srv,
+      resumeItem.cliente,
+      resumeItem.cola,
+      resumeItem.srvRuntime,
+      reloj,
+      resumeItem.tiempoRemanente
+    );
+    return;
+  }
+
+  // Buscar cliente compatible en el servicio propio
+  if (propioSrv) {
+    const matchPropio = extraerClienteCompatible(propioSrv, srv, false);
+    if (matchPropio) {
+      iniciarAtencionEnRecurso(
+        mundo,
+        srv,
+        matchPropio.cliente,
+        matchPropio.cola,
+        propioSrv,
+        reloj
+      );
       return;
     }
+  }
 
-    let servidoresOcupados = 0;
-    Object.entries(servidoresPrevios).forEach(([key, servidorPrevio]) => {
-      if (
-        key.includes('servidor') &&
-        key !== 'tiempos_de_ocupacion_acumulados' &&
-        servidorPrevio?.estado === 'ocupado'
-      ) {
-        servidoresOcupados += 1;
-      }
-    });
+  // Buscar en servicios donde actúa como suplente
+  for (let i = 0; i < srv.suplenciasActivas.length; i += 1) {
+    const sup = srv.suplenciasActivas[i];
+    const srvAjeno = mundo.serviciosPorId[sup.servicioId];
+    if (!srvAjeno) continue;
+    const matchSup = extraerClienteCompatible(srvAjeno, srv, true);
+    if (matchSup) {
+      iniciarAtencionEnRecurso(
+        mundo,
+        srv,
+        matchSup.cliente,
+        matchSup.cola,
+        srvAjeno,
+        reloj
+      );
+      return;
+    }
+  }
 
-    const tiempoPrevio = servidoresPrevios.tiempos_de_ocupacion_acumulados || 0;
-    servidoresActuales.tiempos_de_ocupacion_acumulados =
-      tiempoPrevio + deltaTime * servidoresOcupados;
+  srv.estado = 'libre';
+  srv.clienteActual = null;
+  srv.finEventoHora = null;
+};
+
+const encontrarSuplentesLibresParaServicio = (mundo, servicioId, colaId, tipoSolId) => {
+  const libres = [];
+  Object.values(mundo.servidoresPorId).forEach((rec) => {
+    if (rec.esPolivalente) return;
+    if (rec.servicioId === servicioId) return;
+    if (rec.estado !== 'libre' || rec.bloqueos.size > 0) return;
+    if (servidorDedicadoPuedeAtender(rec, servicioId, colaId, tipoSolId)) {
+      libres.push(rec);
+    }
   });
+  return libres;
 };
 
-/**
- * Programa la próxima llegada externa para un servicio con tasa de llegada > 0.
- * @param {object} params - Parámetros de programación.
- */
-const programarProximaLlegada = ({
-  fila,
-  servicio,
-  clientesRegistrados,
-  eventos,
-  config,
-  mapaAbreviaciones,
-}) => {
-  const tasaLlegada = config.servicios[servicio]?.tasa_de_llegada;
-  if (!fila[servicio]?.llegada_de_cliente || !(tasaLlegada > 0)) {
-    return;
-  }
-
-  clientesRegistrados[servicio] += 1;
-  const nuevoClienteId = clientesRegistrados[servicio];
-  const llegada = generadorExponencial(tasaLlegada);
-  const horaLlegada = fila.reloj + llegada.value;
-
-  fila[servicio].llegada_de_cliente.rnd = llegada.rnd;
-  fila[servicio].llegada_de_cliente.tiempo_entre_llegada = llegada.value;
-  fila[servicio].llegada_de_cliente.hora_de_llegada = horaLlegada;
-
-  eventos.push({
-    nombre: `llegada_cliente_${obtenerAbreviacion(
-      servicio,
-      mapaAbreviaciones
-    )}_${nuevoClienteId}`,
-    cliente_id: nuevoClienteId,
-    servicio,
-    tipo: 'llegada_de_cliente',
-    hora: horaLlegada,
-  });
-};
-
-/**
- * Agrega un cliente a la cola especificada y actualiza contadores y máximo histórico.
- * @param {object[]} colaArray - Arreglo en memoria de clientes en cola.
- * @param {object} estadoColaFila - Sección de cola dentro de la fila del vector de estado.
- * @param {number|string} clienteId - Identificador del cliente.
- * @param {number} reloj - Hora actual de ingreso a la cola.
- */
-const encolarCliente = (colaArray, estadoColaFila, clienteId, reloj) => {
-  colaArray.push({
-    cliente_id: clienteId,
-    hora_de_ingreso: reloj,
-  });
-
-  estadoColaFila.clientes_en_cola += 1;
-  if (estadoColaFila.clientes_en_cola > estadoColaFila.longitud_maxima) {
-    estadoColaFila.longitud_maxima = estadoColaFila.clientes_en_cola;
-  }
-};
-
-/**
- * Ocupa un servidor, genera el tiempo de atención y agenda el evento `fin_de_atencion`.
- * @param {object} params - Datos de asignación de atención.
- */
-const asignarAtencionEnServidor = ({
-  fila,
-  servicio,
-  servidor,
-  clienteId,
-  nombreClienteEvento,
-  colaOrigen = null,
-  esperaEnCola = null,
-  config,
-  eventos,
-  mapaAbreviaciones,
-}) => {
-  fila[servicio].servidores[servidor].estado = 'ocupado';
-
-  const finAtencion = generadorExponencial(
-    config.servicios[servicio].tasa_de_atencion
-  );
-  const horaFin = fila.reloj + finAtencion.value;
-
-  fila[servicio].fin_de_atencion.rnd = finAtencion.rnd;
-  fila[servicio].fin_de_atencion.tiempo_de_atencion = finAtencion.value;
-  fila[servicio].fin_de_atencion[`hora_de_fin_de_atencion_${servidor}`] =
-    horaFin;
-
-  const eventoFin = {
-    nombre: `fin_atencion_${obtenerAbreviacion(
-      servicio,
-      mapaAbreviaciones
-    )}_${nombreClienteEvento}`,
-    cliente_id: clienteId,
-    servicio,
-    tipo: 'fin_de_atencion',
-    hora: horaFin,
-    tiempo_de_atencion: finAtencion.value,
-    servidor,
-  };
-
-  if (colaOrigen !== null) {
-    eventoFin.cola = colaOrigen;
-  }
-  if (esperaEnCola !== null) {
-    eventoFin.espera_en_cola = esperaEnCola;
-  }
-
-  eventos.push(eventoFin);
-};
-
-/**
- * Registra en la agenda la próxima ausencia programada de un servidor periódico.
- */
-const registrarEventoAusencia = (
+const ingresarClienteAServicio = (
+  mundo,
+  srvRuntime,
   reloj,
-  eventos,
-  intervalo,
-  servicio,
-  servidorId,
-  mapaAbreviaciones
+  opciones = {}
 ) => {
-  eventos.push({
-    nombre: `ausencia_servidor_${obtenerAbreviacion(
-      servicio,
-      mapaAbreviaciones
-    )}`,
-    servicio,
-    tipo: 'ausencia_servidor',
-    servidor: servidorId,
-    hora: reloj + intervalo,
-  });
-};
+  const { esDerivado = false, reglaDerivacion = null, clienteExistente = null } =
+    opciones;
 
-/**
- * Registra en la agenda el regreso de un servidor periódico ausente.
- */
-const registrarEventoRegreso = (
-  reloj,
-  eventos,
-  duracion,
-  servicio,
-  servidorId,
-  mapaAbreviaciones
-) => {
-  eventos.push({
-    nombre: `regreso_servidor_${obtenerAbreviacion(
-      servicio,
-      mapaAbreviaciones
-    )}`,
-    servicio,
-    tipo: 'regreso_servidor',
-    servidor: servidorId,
-    hora: reloj + duracion,
-  });
-};
-
-// ==================== PROCESADORES DE EVENTOS ====================
-
-/**
- * Procesa la llegada de un cliente a un servicio estándar (sin prioridad).
- */
-const procesarLlegadaGenerica = ({
-  clientesRegistrados,
-  evento,
-  eventos,
-  fila,
-  config,
-  colas,
-  mapaAbreviaciones,
-}) => {
-  if (!evento.esSubsiguiente) {
-    programarProximaLlegada({
-      fila,
-      servicio: evento.servicio,
-      clientesRegistrados,
-      eventos,
-      config,
-      mapaAbreviaciones,
-    });
-  }
-
-  const servidoresLibres = encontrarServidoresLibres(evento.servicio, fila);
-  if (servidoresLibres.length === 0) {
-    encolarCliente(
-      colas[evento.servicio],
-      fila[evento.servicio].cola,
-      evento.cliente_id,
-      fila.reloj
+  // 1. Determinar cola de destino
+  let cola = srvRuntime.colasOriginales[0];
+  if (!esDerivado) {
+    const rndCola = generarAleatorio();
+    cola = seleccionarPorPorcentaje(
+      srvRuntime.colasOriginales,
+      'porcentaje_clientes',
+      rndCola
     );
-    return;
+  } else if (srvRuntime.colasOriginales.length > 1 && reglaDerivacion) {
+    if (reglaDerivacion.modo_ruteo_colas === 'distribucion') {
+      const items = srvRuntime.colasOriginales.map((c) => ({
+        cola: c,
+        pct: Number(reglaDerivacion.distribucion_colas?.[c.id]) || 0,
+      }));
+      const elegido = seleccionarPorPorcentaje(items, 'pct');
+      cola = elegido?.cola || cola;
+    } else if (reglaDerivacion.cola_destino_id) {
+      cola = srvRuntime.colasPorId[reglaDerivacion.cola_destino_id] || cola;
+    }
   }
 
-  asignarAtencionEnServidor({
-    fila,
-    servicio: evento.servicio,
-    servidor: servidoresLibres[0],
-    clienteId: evento.cliente_id,
-    nombreClienteEvento: evento.cliente_id,
-    config,
-    eventos,
-    mapaAbreviaciones,
-  });
-};
-
-/**
- * Procesa el fin de atención en un servicio estándar (sin prioridad).
- */
-const procesarFinAtencionGenerica = ({
-  fila,
-  evento,
-  colas,
-  config,
-  eventos,
-  mapaAbreviaciones,
-}) => {
-  const servicio = evento.servicio;
-  fila[servicio].acumuladores_y_contadores.clientes_atendidos += 1;
-
-  const clienteEnCola =
-    colas[servicio].length > 0
-      ? encontrarClienteMasAntiguo(colas[servicio], fila.reloj)
-      : null;
-
-  if (!clienteEnCola) {
-    fila[servicio].servidores[evento.servidor].estado = 'libre';
-    return;
-  }
-
-  const tiempoEspera = evento.hora - clienteEnCola.hora_de_ingreso;
-  fila[servicio].cola.clientes_en_cola = Math.max(
-    0,
-    fila[servicio].cola.clientes_en_cola - 1
-  );
-  fila[servicio].cola.tiempos_de_espera_acumulados += tiempoEspera;
-
-  asignarAtencionEnServidor({
-    fila,
-    servicio,
-    servidor: evento.servidor,
-    clienteId: clienteEnCola.cliente_id,
-    nombreClienteEvento: clienteEnCola.cliente_id,
-    config,
-    eventos,
-    mapaAbreviaciones,
-  });
-};
-
-/**
- * Procesa la llegada de un cliente a un servicio con colas por prioridad
- * (preemptiva o no preemptiva).
- */
-const procesarLlegadaConPrioridad = ({
-  clientesRegistrados,
-  evento,
-  eventos,
-  fila,
-  config,
-  colas,
-  mapaAbreviaciones,
-}) => {
-  const servicio = evento.servicio;
-
-  if (!evento.esSubsiguiente) {
-    programarProximaLlegada({
-      fila,
-      servicio,
-      clientesRegistrados,
-      eventos,
-      config,
-      mapaAbreviaciones,
-    });
-  }
-
-  const rndPrioridad = generarAleatorio();
-  const probabilidadPrioridad = obtenerPorcentajePrioridad(servicio, config);
-  const prioridad = rndPrioridad < probabilidadPrioridad ? 'alta' : 'normal';
-  const colaObjetivo =
-    prioridad === 'alta' ? 'cola_con_prioridad' : 'cola_sin_prioridad';
-
-  fila[servicio].prioridad.rnd = rndPrioridad;
-  fila[servicio].prioridad.tipo_prioridad = prioridad;
-
-  const sufijoPrioridad = prioridad === 'alta' ? 'cp' : 'sp';
-  const nombreCliente = `${evento.cliente_id}_${sufijoPrioridad}`;
-
-  if (!evento.esSubsiguiente) {
-    fila.evento = `llegada_cliente_${obtenerAbreviacion(
-      servicio,
-      mapaAbreviaciones
-    )}_${nombreCliente}`;
-  }
-
-  const servidoresLibres = encontrarServidoresLibres(servicio, fila);
-  let servidorAsignado =
-    servidoresLibres.length > 0 ? servidoresLibres[0] : null;
-
-  // En prioridad preemptiva, un cliente prioritario interrumpe a uno normal si no hay servidores libres
+  // 2. Determinar tipo de solicitud (independiente de la cola, regla §4)
+  let tipoSolicitudId = null;
+  let tipoSolicitudNombre = 'Estándar';
   if (
-    !servidorAsignado &&
-    esPrioridadPreemptiva(servicio, config) &&
-    prioridad === 'alta' &&
-    colas[servicio].cola_con_prioridad.length === 0
+    srvRuntime.tipos_solicitud_habilitado &&
+    srvRuntime.tipos_solicitud?.length > 0
   ) {
-    const finSinPrioridad = encontrarProximoEvento({
-      eventos,
-      servicio,
-      tipo: 'fin_de_atencion',
-      cola: 'cola_sin_prioridad',
-    });
-
-    if (finSinPrioridad) {
-      servidorAsignado = finSinPrioridad.servidor;
-      fila[servicio].servidores[servidorAsignado].tiempo_remanente_prioridad =
-        finSinPrioridad.hora - fila.reloj;
-
-      eventos.push({
-        ...finSinPrioridad,
-        interrumpido: true,
-      });
+    const rndSol = generarAleatorio();
+    const sol = seleccionarPorPorcentaje(
+      srvRuntime.tipos_solicitud,
+      'porcentaje',
+      rndSol
+    );
+    if (sol) {
+      tipoSolicitudId = sol.id;
+      tipoSolicitudNombre = sol.nombre;
     }
   }
 
-  if (!servidorAsignado) {
-    encolarCliente(
-      colas[servicio][colaObjetivo],
-      fila[servicio][colaObjetivo],
-      evento.cliente_id,
-      fila.reloj
+  const cliente = clienteExistente
+    ? {
+        ...clienteExistente,
+        servicioId: srvRuntime.id,
+        colaId: cola.id,
+        tipoSolicitudId,
+        tipoSolicitudNombre,
+        horaIngresoCola: reloj,
+        esperoEnCola: false,
+        esDisconforme: false,
+      }
+    : {
+        id: `cli_${mundo.siguienteNumeroCliente()}`,
+        numero: mundo.clientesEnSistema + 1,
+        servicioId: srvRuntime.id,
+        colaId: cola.id,
+        tipoSolicitudId,
+        tipoSolicitudNombre,
+        horaIngresoSistema: reloj,
+        horaIngresoCola: reloj,
+        esperoEnCola: false,
+        esDisconforme: false,
+        eventoAbandono: null,
+        eventoDisconformidad: null,
+      };
+
+  // Si es llegada externa, incrementar clientesEnSistema (capacidad global ya validada antes)
+  if (!esDerivado) {
+    mundo.clientesEnSistema += 1;
+  }
+
+  // 3. Regla §5: Primero buscar servidor dedicado libre del propio servicio
+  const dedicadoLibre = srvRuntime.servidoresDedicados.find(
+    (d) =>
+      d.estado === 'libre' &&
+      d.bloqueos.size === 0 &&
+      servidorDedicadoPuedeAtender(d, srvRuntime.id, cola.id, tipoSolicitudId)
+  );
+  if (dedicadoLibre) {
+    cola.atendidosDirectos += 1;
+    iniciarAtencionEnRecurso(
+      mundo,
+      dedicadoLibre,
+      cliente,
+      cola,
+      srvRuntime,
+      reloj
     );
     return;
   }
 
-  asignarAtencionEnServidor({
-    fila,
-    servicio,
-    servidor: servidorAsignado,
-    clienteId: evento.cliente_id,
-    nombreClienteEvento: nombreCliente,
-    colaOrigen: colaObjetivo,
-    esperaEnCola: 0,
-    config,
-    eventos,
-    mapaAbreviaciones,
-  });
-};
-
-/**
- * Reanuda una atención sin prioridad interrumpida por preempción si existe una pendiente.
- * @returns {boolean} `true` si se reanudó una atención interrumpida.
- */
-const intentarReanudarAtencionInterrumpida = ({
-  fila,
-  servicio,
-  servidor,
-  eventos,
-  config,
-}) => {
-  const tiempoRemanente =
-    fila[servicio].servidores[servidor].tiempo_remanente_prioridad;
-
-  if (!esPrioridadPreemptiva(servicio, config) || !tiempoRemanente) {
-    return false;
+  // Buscar suplente dedicado externo libre si existe alguno cubriendo una interrupción
+  const suplentesLibres = encontrarSuplentesLibresParaServicio(
+    mundo,
+    srvRuntime.id,
+    cola.id,
+    tipoSolicitudId
+  );
+  if (suplentesLibres.length > 0) {
+    cola.atendidosDirectos += 1;
+    iniciarAtencionEnRecurso(
+      mundo,
+      suplentesLibres[0],
+      cliente,
+      cola,
+      srvRuntime,
+      reloj
+    );
+    return;
   }
 
-  const finInterrumpido = encontrarProximoEvento({
-    eventos,
-    servicio,
-    servidor,
-    tipo: 'fin_de_atencion',
-    cola: 'cola_sin_prioridad',
-    interrumpido: true,
-  });
-
-  if (!finInterrumpido) {
-    return false;
+  // 4. Prioridad Preemptiva (On-hold) si algún servidor atiende cola de menor prioridad
+  if (srvRuntime.prioridad_preemptiva && srvRuntime.colasOriginales.length > 1) {
+    const victima = srvRuntime.servidoresDedicados.find(
+      (d) =>
+        d.estado === 'ocupado' &&
+        d.bloqueos.size === 0 &&
+        d.clienteActual?.srvRuntime?.id === srvRuntime.id &&
+        d.clienteActual.cola.prioridad > cola.prioridad &&
+        servidorDedicadoPuedeAtender(d, srvRuntime.id, cola.id, tipoSolicitudId)
+    );
+    if (victima) {
+      pausarClienteEnOnHold(victima, reloj);
+      cola.atendidosDirectos += 1;
+      iniciarAtencionEnRecurso(
+        mundo,
+        victima,
+        cliente,
+        cola,
+        srvRuntime,
+        reloj
+      );
+      return;
+    }
   }
 
-  const nuevaHoraFin = fila.reloj + tiempoRemanente;
-  eventos.push({
-    ...finInterrumpido,
-    interrumpido: false,
-    hora: nuevaHoraFin,
-  });
+  // 5. Intentar asignar a un servidor polivalente libre (sin espera en cola si ya está en el sitio o sin traslado)
+  const polivalentesLibres = mundo.polivalentesRuntime.filter(
+    (pol) =>
+      pol.estado === 'libre' &&
+      pol.bloqueos.size === 0 &&
+      !pol.serviciosAusentes.has(srvRuntime.id) &&
+      (polivalentePuedeAtender(pol, srvRuntime.id, cola.id, tipoSolicitudId) ||
+        pol.suplenciasActivas.some((s) => s.servicioId === srvRuntime.id))
+  );
 
-  fila[servicio].servidores[servidor].tiempo_remanente_prioridad = null;
-  fila[servicio].fin_de_atencion[`hora_de_fin_de_atencion_${servidor}`] =
-    nuevaHoraFin;
+  // Priorizar polivalente que ya está posicionado en el servicio o sin traslado
+  const polInmediato = polivalentesLibres.find(
+    (pol) =>
+      !pol.tiempo_traslado_habilitado ||
+      pol.servicioActualId === null ||
+      pol.servicioActualId === srvRuntime.id
+  );
+  if (polInmediato) {
+    if (polInmediato.servicioActualId === null) {
+      polInmediato.servicioActualId = srvRuntime.id;
+    }
+    cola.atendidosDirectos += 1;
+    iniciarAtencionEnRecurso(
+      mundo,
+      polInmediato,
+      cliente,
+      cola,
+      srvRuntime,
+      reloj
+    );
+    return;
+  }
 
-  return true;
+  // 6. Verificar capacidad máxima de la cola local antes de encolar
+  if (cola.capacidad_habilitada && cola.clientes.length >= cola.capacidad_maxima) {
+    cola.rechazados += 1;
+    srvRuntime.rechazadosLocales += 1;
+    mundo.clientesEnSistema = Math.max(0, mundo.clientesEnSistema - 1);
+    return;
+  }
+
+  // 7. Encolar cliente y programar temporizadores independientes (abandono & disconformidad)
+  cliente.esperoEnCola = true;
+  cola.clientes.push(cliente);
+  cola.ingresosACola += 1;
+  if (cola.clientes.length > cola.longitudMaxima) {
+    cola.longitudMaxima = cola.clientes.length;
+  }
+
+  if (cola.tiempo_disconformidad_habilitado) {
+    const dtDis = generarTiempoContinuo(cola.disconformidad_dist).value;
+    cliente.eventoDisconformidad = programarEvento(mundo.agenda, {
+      tipo: 'disconformidad_cliente',
+      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtDis),
+      nombre: `disconformidad_${srvRuntime.key}_c${cliente.numero}`,
+      servicioId: srvRuntime.id,
+      colaId: cola.id,
+      cliente,
+    });
+  }
+
+  if (cola.abandono_habilitado) {
+    const dtAb = generarTiempoContinuo(cola.abandono_dist).value;
+    cliente.eventoAbandono = programarEvento(mundo.agenda, {
+      tipo: 'abandono_cliente',
+      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtAb),
+      nombre: `abandono_${srvRuntime.key}_c${cliente.numero}`,
+      servicioId: srvRuntime.id,
+      colaId: cola.id,
+      cliente,
+    });
+  }
+
+  // Si había polivalente libre en otro servicio, enviarlo en tránsito hacia este servicio
+  if (polivalentesLibres.length > 0) {
+    iniciarTrasladoPolivalente(mundo, polivalentesLibres[0], srvRuntime, reloj);
+  }
 };
 
-/**
- * Procesa el fin de atención en un servicio con colas por prioridad.
- */
-const procesarFinAtencionConPrioridad = ({
-  fila,
-  evento,
-  colas,
-  config,
-  eventos,
-  mapaAbreviaciones,
-}) => {
-  const servicio = evento.servicio;
-  const contadores = fila[servicio].acumuladores_y_contadores;
+const procesarFinAtencionGeneral = (mundo, ev, reloj) => {
+  const recurso = mundo.servidoresPorId[ev.recursoId];
+  if (!recurso || !recurso.clienteActual) return;
 
-  if (evento.cola === 'cola_con_prioridad') {
-    contadores.clientes_atendidos_cp += 1;
+  const { cliente, cola, srvRuntime, horaInicio } = recurso.clienteActual;
+  const tiempoAtencionReal = Math.max(0, reloj - horaInicio);
+
+  // Actualizar contadores
+  srvRuntime.atendidos += 1;
+  cola.atendidos += 1;
+  recurso.clientesAtendidos += 1;
+
+  const solKey =
+    cliente.tipoSolicitudId && srvRuntime.estadisticasPorSolicitud[cliente.tipoSolicitudId]
+      ? cliente.tipoSolicitudId
+      : '__estandar__';
+  const estSol = srvRuntime.estadisticasPorSolicitud[solKey];
+  if (estSol) {
+    estSol.atendidos += 1;
+    estSol.tiempoAtencionAcumulado += tiempoAtencionReal;
+  }
+
+  recurso.clienteActual = null;
+  recurso.finEventoHora = null;
+  recurso.eventoFinAtencion = null;
+
+  // Evaluar derivación subsiguiente (incluye auto-derivación)
+  let derivado = false;
+  if (srvRuntime.servicios_subsiguientes?.length > 0) {
+    const rndDer = generarAleatorio();
+    const probPct = rndDer * 100;
+    let acum = 0;
+    for (let i = 0; i < srvRuntime.servicios_subsiguientes.length; i += 1) {
+      const der = srvRuntime.servicios_subsiguientes[i];
+      acum += Number(der.probabilidad) || 0;
+      if (probPct <= acum && der.servicio_destino_id) {
+        const srvDestino = mundo.serviciosPorId[der.servicio_destino_id];
+        if (srvDestino) {
+          derivado = true;
+          mundo.derivacionActualPorServicio[srvRuntime.id] = srvDestino.nombre;
+          ingresarClienteAServicio(mundo, srvDestino, reloj, {
+            esDerivado: true,
+            reglaDerivacion: der,
+            clienteExistente: cliente,
+          });
+        }
+        break;
+      }
+    }
+    if (!derivado) {
+      mundo.derivacionActualPorServicio[srvRuntime.id] = 'Sale del sistema';
+    }
+  }
+
+  if (!derivado) {
+    mundo.clientesEnSistema = Math.max(0, mundo.clientesEnSistema - 1);
+  }
+
+  // Continuar trabajo en el recurso que quedó libre
+  if (recurso.esPolivalente) {
+    while (recurso.bloqueosPendientes.length > 0) {
+      const pend = recurso.bloqueosPendientes.shift();
+      if (pend.esPermanente || pend.finHora > reloj) {
+        recurso.bloqueos.add(pend.instId);
+        recurso.finEventoHora = pend.esPermanente ? Infinity : pend.finHora;
+        if (pend.esPermanente && recurso.instanteInterrupcionPermanente === null) {
+          recurso.instanteInterrupcionPermanente = reloj;
+        }
+      }
+    }
+    if (recurso.bloqueos.size > 0) {
+      recurso.estado = 'ausente';
+      return;
+    }
+    recurso.estado = 'libre';
+    despacharPolivalenteLibre(mundo, recurso, reloj);
   } else {
-    contadores.clientes_atendidos_sp += 1;
-  }
-
-  let colaActual = 'cola_con_prioridad';
-  let atencionReanudada = false;
-
-  if (colas[servicio].cola_con_prioridad.length === 0) {
-    colaActual = 'cola_sin_prioridad';
-    atencionReanudada = intentarReanudarAtencionInterrumpida({
-      fila,
-      servicio,
-      servidor: evento.servidor,
-      eventos,
-      config,
-    });
-  }
-
-  const clienteEnCola =
-    !atencionReanudada && colas[servicio][colaActual].length > 0
-      ? encontrarClienteMasAntiguo(colas[servicio][colaActual], fila.reloj)
-      : null;
-
-  if (!clienteEnCola) {
-    if (!atencionReanudada) {
-      fila[servicio].servidores[evento.servidor].estado = 'libre';
-    }
-    return;
-  }
-
-  const tiempoEspera = evento.hora - clienteEnCola.hora_de_ingreso;
-  fila[servicio][colaActual].clientes_en_cola = Math.max(
-    0,
-    fila[servicio][colaActual].clientes_en_cola - 1
-  );
-  fila[servicio][colaActual].tiempos_de_espera_acumulados += tiempoEspera;
-
-  const sufijoPrioridad = colaActual === 'cola_con_prioridad' ? 'cp' : 'sp';
-  asignarAtencionEnServidor({
-    fila,
-    servicio,
-    servidor: evento.servidor,
-    clienteId: clienteEnCola.cliente_id,
-    nombreClienteEvento: `${clienteEnCola.cliente_id}_${sufijoPrioridad}`,
-    colaOrigen: colaActual,
-    esperaEnCola: tiempoEspera,
-    config,
-    eventos,
-    mapaAbreviaciones,
-  });
-};
-
-/**
- * Evalúa y ejecuta la derivación de un cliente hacia un servicio subsiguiente
- * luego de finalizar su atención actual.
- */
-const procesarServiciosSubsiguientes = ({
-  evento,
-  fila,
-  eventos,
-  colas,
-  config,
-  clientesRegistrados,
-  mapaAbreviaciones,
-}) => {
-  const serviciosSubsiguientes = obtenerServiciosSubsiguientes(
-    evento.servicio,
-    config
-  );
-  if (!serviciosSubsiguientes.length) return;
-
-  const rndSubsiguiente = generarAleatorio();
-  const seleccionado = seleccionarServicioSubsiguiente(
-    rndSubsiguiente,
-    serviciosSubsiguientes
-  );
-
-  fila[evento.servicio].servicio_subsiguiente.rnd = rndSubsiguiente;
-
-  if (seleccionado === 'Ninguno') {
-    fila[evento.servicio].servicio_subsiguiente.servicio = 'Ninguno';
-    return;
-  }
-
-  const servicioDestinoKey = Object.keys(mapaAbreviaciones).find(
-    (key) => mapaAbreviaciones[key] === seleccionado || key === seleccionado
-  );
-  const servicioDestino = servicioDestinoKey || seleccionado;
-  const abreviacionDestino = servicioDestinoKey
-    ? mapaAbreviaciones[servicioDestinoKey]
-    : seleccionado;
-
-  fila[evento.servicio].servicio_subsiguiente.servicio = abreviacionDestino;
-
-  const eventoSubsiguiente = {
-    nombre: `llegada_subsiguiente_${abreviacionDestino}_${evento.cliente_id}`,
-    cliente_id: evento.cliente_id,
-    servicio: servicioDestino,
-    tipo: 'llegada_de_cliente',
-    hora: evento.hora,
-    esSubsiguiente: true,
-  };
-
-  if (tieneConfiguracionPrioridad(servicioDestino, config)) {
-    procesarLlegadaConPrioridad({
-      clientesRegistrados,
-      evento: eventoSubsiguiente,
-      eventos,
-      fila,
-      config,
-      colas,
-      mapaAbreviaciones,
-    });
-  } else {
-    procesarLlegadaGenerica({
-      clientesRegistrados,
-      evento: eventoSubsiguiente,
-      eventos,
-      fila,
-      config,
-      colas,
-      mapaAbreviaciones,
-    });
+    reanudarOAtenderEnDedicado(mundo, recurso, reloj);
   }
 };
 
-/**
- * Procesa el inicio de ausencia de un servidor periódico, suspendiendo su atención
- * en curso si estuviera ocupado y programando su evento de regreso.
- */
-const procesarAusenciaServidor = ({
-  evento,
-  fila,
-  eventos,
-  config,
-  mapaAbreviaciones,
-}) => {
-  const configAusencia = tieneConfiguracionAusencia(evento.servicio, config);
-  if (!configAusencia) return;
+const aplicarBloqueoAServidor = (
+  mundo,
+  recurso,
+  instId,
+  esPreemptiva,
+  finHora,
+  esPermanente,
+  reloj,
+  serviciosParciales = null
+) => {
+  if (recurso.esPolivalente && serviciosParciales && serviciosParciales.size > 0) {
+    recurso.serviciosAusentesPorBloqueo[instId] = serviciosParciales;
+    recalcularServiciosAusentesPolivalente(recurso);
 
-  const servidorId = evento.servidor || 'servidor_periodico_1';
-  const servidorEstado = fila[evento.servicio].servidores[servidorId];
-
-  if (servidorEstado?.estado === 'ocupado') {
-    const eventoFinAtencion = encontrarProximoEvento({
-      eventos,
-      servicio: evento.servicio,
-      servidor: servidorId,
-      tipo: 'fin_de_atencion',
-    });
-
-    if (eventoFinAtencion) {
-      servidorEstado.tiempo_remanente_ausencia =
-        eventoFinAtencion.hora - fila.reloj;
-      eventos.push({ ...eventoFinAtencion, suspendido: true });
-    }
-  }
-
-  servidorEstado.estado = 'ausente';
-
-  const indiceServidor = obtenerIndiceServidorPeriodico(servidorId);
-  const duracionAusencia =
-    configAusencia.servidores_periodicos[indiceServidor]?.duracion_de_ausencia;
-
-  registrarEventoRegreso(
-    evento.hora,
-    eventos,
-    duracionAusencia,
-    evento.servicio,
-    servidorId,
-    mapaAbreviaciones
-  );
-};
-
-/**
- * Procesa el regreso de un servidor periódico tras su ausencia: reprograma
- * la próxima ausencia y reanuda trabajo suspendido o atiende desde la cola.
- */
-const procesarRegresoServidor = ({
-  evento,
-  fila,
-  eventos,
-  colas,
-  config,
-  mapaAbreviaciones,
-}) => {
-  const configAusencia = tieneConfiguracionAusencia(evento.servicio, config);
-  if (!configAusencia) return;
-
-  const servicio = evento.servicio;
-  const servidorId = evento.servidor || 'servidor_periodico_1';
-  const servidorEstado = fila[servicio].servidores[servidorId];
-
-  servidorEstado.estado = 'libre';
-
-  const indiceServidor = obtenerIndiceServidorPeriodico(servidorId);
-  const intervaloAusencia =
-    configAusencia.servidores_periodicos[indiceServidor]?.intervalo_de_ausencia;
-
-  registrarEventoAusencia(
-    evento.hora,
-    eventos,
-    intervaloAusencia,
-    servicio,
-    servidorId,
-    mapaAbreviaciones
-  );
-
-  // Priorizar atención suspendida antes de tomar un cliente en espera
-  const eventoSuspendido = encontrarProximoEvento({
-    eventos,
-    servicio,
-    servidor: servidorId,
-    suspendido: true,
-  });
-
-  if (eventoSuspendido) {
-    const tiempoRemanente = servidorEstado.tiempo_remanente_ausencia;
-    servidorEstado.tiempo_remanente_ausencia = null;
-    servidorEstado.estado = 'ocupado';
-
-    const nuevaHoraFin = fila.reloj + tiempoRemanente;
-    fila[servicio].fin_de_atencion[`hora_de_fin_de_atencion_${servidorId}`] =
-      nuevaHoraFin;
-
-    eventos.push({
-      ...eventoSuspendido,
-      suspendido: false,
-      hora: nuevaHoraFin,
-    });
-    return;
-  }
-
-  // Si el servicio usa prioridad, priorizar cola_con_prioridad sobre cola_sin_prioridad
-  const tienePrioridad = tieneConfiguracionPrioridad(servicio, config);
-  let colaNombre = null;
-  let colaArray = colas[servicio];
-  let estadoColaFila = fila[servicio].cola;
-
-  if (tienePrioridad) {
-    if (colas[servicio].cola_con_prioridad.length > 0) {
-      colaNombre = 'cola_con_prioridad';
-    } else if (colas[servicio].cola_sin_prioridad.length > 0) {
-      colaNombre = 'cola_sin_prioridad';
-    }
-    if (!colaNombre) return;
-
-    colaArray = colas[servicio][colaNombre];
-    estadoColaFila = fila[servicio][colaNombre];
-  }
-
-  if (!colaArray || colaArray.length === 0) return;
-
-  const clienteEnCola = encontrarClienteMasAntiguo(colaArray, fila.reloj);
-  if (!clienteEnCola) return;
-
-  const tiempoEspera = fila.reloj - clienteEnCola.hora_de_ingreso;
-  estadoColaFila.tiempos_de_espera_acumulados += tiempoEspera;
-  estadoColaFila.clientes_en_cola = Math.max(
-    0,
-    estadoColaFila.clientes_en_cola - 1
-  );
-
-  const nombreClienteEvento = tienePrioridad
-    ? `${clienteEnCola.cliente_id}_${
-        colaNombre === 'cola_con_prioridad' ? 'cp' : 'sp'
-      }`
-    : clienteEnCola.cliente_id;
-
-  asignarAtencionEnServidor({
-    fila,
-    servicio,
-    servidor: servidorId,
-    clienteId: clienteEnCola.cliente_id,
-    nombreClienteEvento,
-    colaOrigen: colaNombre,
-    esperaEnCola: tiempoEspera,
-    config,
-    eventos,
-    mapaAbreviaciones,
-  });
-};
-
-/**
- * Despacha el evento actual al procesador correspondiente según su tipo.
- */
-const procesarEvento = ({
-  evento,
-  filaActual,
-  eventos,
-  colas,
-  config,
-  clientesRegistrados,
-  mapaAbreviaciones,
-}) => {
-  switch (evento.tipo) {
-    case 'llegada_de_cliente':
-      if (tieneConfiguracionPrioridad(evento.servicio, config)) {
-        procesarLlegadaConPrioridad({
-          clientesRegistrados,
-          evento,
-          eventos,
-          fila: filaActual,
-          config,
-          colas,
-          mapaAbreviaciones,
-        });
-      } else {
-        procesarLlegadaGenerica({
-          clientesRegistrados,
-          evento,
-          eventos,
-          fila: filaActual,
-          config,
-          colas,
-          mapaAbreviaciones,
-        });
-      }
-      break;
-
-    case 'fin_de_atencion':
-      if (tieneConfiguracionSubsiguiente(evento.servicio, config)) {
-        procesarServiciosSubsiguientes({
-          evento,
-          fila: filaActual,
-          eventos,
-          colas,
-          config,
-          clientesRegistrados,
-          mapaAbreviaciones,
-        });
-      }
-
-      if (tieneConfiguracionPrioridad(evento.servicio, config)) {
-        procesarFinAtencionConPrioridad({
-          fila: filaActual,
-          evento,
-          colas,
-          config,
-          eventos,
-          mapaAbreviaciones,
-        });
-      } else {
-        procesarFinAtencionGenerica({
-          fila: filaActual,
-          evento,
-          colas,
-          config,
-          eventos,
-          mapaAbreviaciones,
-        });
-      }
-      break;
-
-    case 'ausencia_servidor':
-      procesarAusenciaServidor({
-        evento,
-        fila: filaActual,
-        eventos,
-        config,
-        mapaAbreviaciones,
-      });
-      break;
-
-    case 'regreso_servidor':
-      procesarRegresoServidor({
-        evento,
-        fila: filaActual,
-        eventos,
-        colas,
-        config,
-        mapaAbreviaciones,
-      });
-      break;
-
-    default:
-      break;
-  }
-};
-
-// ==================== INICIALIZACIÓN Y GESTIÓN DE SIMULACIÓN ====================
-
-/**
- * Construye un mapa local de abreviaciones para la corrida actual sin mutar
- * el diccionario global importado.
- */
-const inicializarMapaAbreviaciones = (todosLosServicios) => {
-  const mapa = { ...abreviaciones };
-
-  todosLosServicios.forEach((servicio) => {
-    if (!mapa[servicio]) {
-      mapa[servicio] = generarAbreviaturaUnica(servicio, mapa);
-    }
-  });
-
-  return mapa;
-};
-
-/**
- * Inicializa el estado inicial (fila 0) con las primeras llegadas y ausencias.
- */
-const inicializarSimulacion = ({
-  config,
-  eventos,
-  clientesRegistrados,
-  todosLosServicios,
-  plantillaFilaBase,
-  mapaAbreviaciones,
-}) => {
-  const fila = clonarEstado(plantillaFilaBase);
-  fila.simulacion = 0;
-  fila.evento = 'Inicio';
-  fila.reloj = 0;
-
-  todosLosServicios.forEach((servicio) => {
-    const tasaLlegada = config.servicios[servicio]?.tasa_de_llegada;
-    if (tasaLlegada > 0 && fila[servicio]?.llegada_de_cliente) {
-      programarProximaLlegada({
-        fila,
-        servicio,
-        clientesRegistrados,
-        eventos,
-        config,
-        mapaAbreviaciones,
-      });
-    }
-
-    const configAusencia = tieneConfiguracionAusencia(servicio, config);
-    if (configAusencia) {
-      configAusencia.servidores_periodicos.forEach((servidor, index) => {
-        registrarEventoAusencia(
-          fila.reloj,
-          eventos,
-          servidor.intervalo_de_ausencia,
-          servicio,
-          `servidor_periodico_${index + 1}`,
-          mapaAbreviaciones
+    // Si todos sus servicios quedaron ausentes, se comporta como bloqueo total
+    const todosAusentes = recurso.asignacionesOrdenadas.every((a) =>
+      recurso.serviciosAusentes.has(a.servicio_id)
+    );
+    if (!todosAusentes) {
+      // Si está en tránsito justo hacia un servicio ausente, pausar tránsito
+      if (
+        recurso.estado === 'en_transito' &&
+        recurso.serviciosAusentes.has(recurso.trasladoDestinoId)
+      ) {
+        cancelarEvento(recurso.eventoFinTraslado);
+        recurso.tiempoTransitoRemanente = Math.max(
+          MIN_TIEMPO_POSITIVO,
+          (recurso.finEventoHora ?? reloj) - reloj
         );
+        recurso.estadoPrevio = 'en_transito';
+        recurso.estado = 'ausente';
+        recurso.finEventoHora = esPermanente ? Infinity : finHora;
+        recurso.bloqueos.add(instId);
+      } else if (
+        recurso.estado === 'ocupado' &&
+        recurso.serviciosAusentes.has(recurso.servicioActualId)
+      ) {
+        if (esPreemptiva || esPermanente) {
+          pausarClienteEnOnHold(recurso, reloj);
+          recurso.estado = 'libre';
+          despacharPolivalenteLibre(mundo, recurso, reloj);
+        }
+      }
+      return;
+    }
+  }
+
+  if (recurso.esPolivalente && recurso.estado === 'en_transito') {
+    cancelarEvento(recurso.eventoFinTraslado);
+    recurso.eventoFinTraslado = null;
+    recurso.tiempoTransitoRemanente = Math.max(
+      MIN_TIEMPO_POSITIVO,
+      (recurso.finEventoHora ?? reloj) - reloj
+    );
+    recurso.estadoPrevio = 'en_transito';
+    recurso.estado = 'ausente';
+    recurso.finEventoHora = esPermanente ? Infinity : finHora;
+    recurso.bloqueos.add(instId);
+    if (esPermanente && recurso.instanteInterrupcionPermanente === null) {
+      recurso.instanteInterrupcionPermanente = reloj;
+    }
+    return;
+  }
+
+  if (recurso.estado === 'ocupado' && !esPreemptiva && !esPermanente) {
+    recurso.bloqueosPendientes.push({ instId, finHora, esPermanente });
+    return;
+  }
+
+  if (recurso.estado === 'ocupado') {
+    pausarClienteEnOnHold(recurso, reloj);
+  }
+  recurso.bloqueos.add(instId);
+  recurso.estado = 'ausente';
+  recurso.finEventoHora = esPermanente ? Infinity : finHora;
+  if (esPermanente && recurso.instanteInterrupcionPermanente === null) {
+    recurso.instanteInterrupcionPermanente = reloj;
+  }
+};
+
+const procesarInicioInterrupcion = (mundo, ev, reloj) => {
+  const { def, scope } = ev;
+  const durObj = sortearDuracionInterrupcion(def);
+  const esPermanente = durObj.valor === Infinity;
+  const finHora = esPermanente
+    ? Infinity
+    : reloj + Math.max(MIN_TIEMPO_POSITIVO, durObj.valor);
+
+  if (def.modo_programacion === 'periodica' && !esPermanente) {
+    const dtInt = generarTiempoContinuo(def.intervalo_dist).value;
+    programarEvento(mundo.agenda, {
+      tipo: 'inicio_interrupcion',
+      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtInt),
+      nombre: `interrupcion_${def.nombre}`,
+      scope,
+      def,
+      servicioId: ev.servicioId,
+      polId: ev.polId,
+    });
+  }
+
+  mundo.instInterrupcionSeq += 1;
+  const instId = `inst_${mundo.instInterrupcionSeq}`;
+  const esPreemptiva = def.prioridad_interrupcion === 'preemptiva';
+  const tocados = [];
+  const suplentesADespachar = [];
+
+  if (scope === 'local') {
+    const afectadosSet = new Set(def.servidores_afectados_ids || []);
+    const contingenciaSet = new Set(def.servidores_contingencia_ids || []);
+    const afectadosRecursos = [];
+
+    afectadosSet.forEach((id) => {
+      const rec = mundo.servidoresPorId[id];
+      if (rec) afectadosRecursos.push(rec);
+    });
+
+    const algunoAfectadoOcupado = afectadosRecursos.some(
+      (r) => r.estado === 'ocupado'
+    );
+
+    afectadosRecursos.forEach((rec) => {
+      aplicarBloqueoAServidor(
+        mundo,
+        rec,
+        instId,
+        esPreemptiva,
+        finHora,
+        esPermanente,
+        reloj
+      );
+      tocados.push(rec);
+    });
+
+    // Regla §4: Contingencia se activa si los afectados están ocupados
+    if (algunoAfectadoOcupado) {
+      contingenciaSet.forEach((cId) => {
+        if (afectadosSet.has(cId)) return;
+        const recC = mundo.servidoresPorId[cId];
+        if (recC) {
+          aplicarBloqueoAServidor(
+            mundo,
+            recC,
+            instId,
+            esPreemptiva,
+            finHora,
+            esPermanente,
+            reloj
+          );
+          tocados.push(recC);
+        }
       });
+    }
+
+    // Regla §4 y §1 Final: Suplencia (contingencia prevalece sobre suplencia)
+    const afectadoBaseId = afectadosRecursos[0]?.id || null;
+    (def.servidores_suplencia_ids || []).forEach((sId) => {
+      if (afectadosSet.has(sId) || contingenciaSet.has(sId)) return;
+      const recS = mundo.servidoresPorId[sId];
+      if (recS && !esPermanente) {
+        recS.suplenciasActivas.push({
+          instId,
+          servicioId: ev.servicioId,
+          afectadoId: afectadoBaseId,
+        });
+        tocados.push(recS);
+        suplentesADespachar.push({ recS, servicioId: ev.servicioId });
+      }
+    });
+  } else if (scope === 'polivalente') {
+    const pol = mundo.servidoresPorId[ev.polId];
+    if (pol) {
+      const parciales =
+        def.servicios_afectados_ids?.length > 0
+          ? new Set(def.servicios_afectados_ids)
+          : null;
+      aplicarBloqueoAServidor(
+        mundo,
+        pol,
+        instId,
+        esPreemptiva,
+        finHora,
+        esPermanente,
+        reloj,
+        parciales
+      );
+      tocados.push(pol);
+    }
+  } else if (scope === 'global') {
+    const serviciosObjetivo =
+      def.alcance === 'todos'
+        ? mundo.serviciosRuntime
+        : (def.servicios_ids || [])
+            .map((id) => mundo.serviciosPorId[id])
+            .filter(Boolean);
+
+    serviciosObjetivo.forEach((srv) => {
+      srv.servidoresDedicados.forEach((d) => {
+        aplicarBloqueoAServidor(
+          mundo,
+          d,
+          instId,
+          esPreemptiva,
+          finHora,
+          esPermanente,
+          reloj
+        );
+        tocados.push(d);
+      });
+    });
+
+    if (def.afecta_polivalentes) {
+      mundo.polivalentesRuntime.forEach((pol) => {
+        const parciales =
+          def.alcance === 'todos'
+            ? null
+            : new Set(serviciosObjetivo.map((s) => s.id));
+        aplicarBloqueoAServidor(
+          mundo,
+          pol,
+          instId,
+          esPreemptiva,
+          finHora,
+          esPermanente,
+          reloj,
+          parciales
+        );
+        tocados.push(pol);
+      });
+    }
+  }
+
+  // Si los suplentes quedaron habilitados y libres, tomar clientes de la cola afectada
+  suplentesADespachar.forEach(({ recS, servicioId }) => {
+    if (recS.estado === 'libre' && recS.bloqueos.size === 0) {
+      const srvObjetivo = mundo.serviciosPorId[servicioId];
+      if (!srvObjetivo) return;
+      if (recS.esPolivalente) {
+        intentarDespacharPolivalenteHaciaServicio(mundo, recS, srvObjetivo, reloj);
+      } else {
+        const match = extraerClienteCompatible(srvObjetivo, recS, true);
+        if (match) {
+          iniciarAtencionEnRecurso(
+            mundo,
+            recS,
+            match.cliente,
+            match.cola,
+            srvObjetivo,
+            reloj
+          );
+        }
+      }
     }
   });
 
-  return fila;
+  if (!esPermanente) {
+    mundo.interrupcionesActivasMeta[instId] = { tocados };
+    programarEvento(mundo.agenda, {
+      tipo: 'fin_interrupcion',
+      hora: finHora,
+      nombre: `fin_interrupcion_${def.nombre}`,
+      instId,
+    });
+  }
+};
+
+const procesarFinInterrupcion = (mundo, ev, reloj) => {
+  const meta = mundo.interrupcionesActivasMeta[ev.instId];
+  if (!meta) return;
+  delete mundo.interrupcionesActivasMeta[ev.instId];
+
+  meta.tocados.forEach((rec) => {
+    rec.bloqueos.delete(ev.instId);
+    rec.bloqueosPendientes = rec.bloqueosPendientes.filter(
+      (b) => b.instId !== ev.instId
+    );
+    rec.suplenciasActivas = rec.suplenciasActivas.filter(
+      (s) => s.instId !== ev.instId
+    );
+
+    if (rec.esPolivalente && rec.serviciosAusentesPorBloqueo[ev.instId]) {
+      delete rec.serviciosAusentesPorBloqueo[ev.instId];
+      recalcularServiciosAusentesPolivalente(rec);
+    }
+
+    if (rec.bloqueos.size === 0 && rec.estado === 'ausente') {
+      if (
+        rec.esPolivalente &&
+        rec.estadoPrevio === 'en_transito' &&
+        rec.trasladoDestinoId
+      ) {
+        rec.estadoPrevio = null;
+        const srvDest = mundo.serviciosPorId[rec.trasladoDestinoId];
+        if (srvDest) {
+          iniciarTrasladoPolivalente(
+            mundo,
+            rec,
+            srvDest,
+            reloj,
+            rec.tiempoTransitoRemanente
+          );
+          rec.tiempoTransitoRemanente = 0;
+          return;
+        }
+      }
+
+      if (rec.onHoldStack.length > 0) {
+        const item = rec.onHoldStack.pop();
+        iniciarAtencionEnRecurso(
+          mundo,
+          rec,
+          item.cliente,
+          item.cola,
+          item.srvRuntime,
+          reloj,
+          item.tiempoRemanente
+        );
+        return;
+      }
+
+      rec.estado = 'libre';
+      rec.finEventoHora = null;
+      if (rec.esPolivalente) {
+        despacharPolivalenteLibre(mundo, rec, reloj);
+      } else {
+        reanudarOAtenderEnDedicado(mundo, rec, reloj);
+      }
+    } else if (rec.esPolivalente && rec.estado === 'libre') {
+      despacharPolivalenteLibre(mundo, rec, reloj);
+    }
+  });
 };
 
 /**
- * Ejecuta una corrida completa de simulación según la configuración recibida.
- * @param {object} config - Configuración de parámetros de simulación y servicios.
- * @returns {{ cabeceras: object[], filas: object[], metricas: object }}
- * Cabeceras de tabla, subconjunto de filas a mostrar y métricas calculadas.
+ * Ejecuta una corrida única completa del sistema de colas configurado.
+ * @param {object} config - Configuración serializada en horas.
+ * @returns {{ cabeceras: Array, filas: Array, metricas: object }}
  */
 export const gestorSimulacion = (config) => {
-  const plantillaFila = generarPlantillaFila(config);
-  const plantillaCabeceras = generarPlantillaCabeceras(config);
-  const todosLosServicios = Object.keys(config.servicios);
-  const mapaAbreviaciones = inicializarMapaAbreviaciones(todosLosServicios);
+  const mundo = construirMundoSimulacion(config);
+  const cabeceras = generarPlantillaCabeceras(config);
 
-  const eventos = [];
+  const cantidadDeFilasObjetivo =
+    parseInt(config.simulacion?.cantidad_de_filas, 10) || 10000;
+  const filaInicioDisplay = Math.max(
+    1,
+    parseInt(config.simulacion?.fila_desde, 10) || 1
+  );
+  const filasAMostrarCount = Math.max(
+    1,
+    parseInt(config.simulacion?.filas_a_mostrar, 10) || 300
+  );
+
+  // Programar primeras llegadas de servicios con llegadas directas
+  mundo.serviciosRuntime.forEach((srv) => {
+    if (srv.tieneLlegadasDirectas) {
+      const { value, rnd } = generarTiempoContinuo(srv.llegadas);
+      const hora = Math.max(MIN_TIEMPO_POSITIVO, value);
+      srv.proximaLlegadaHora = hora;
+      mundo.llegadaActualPorServicio[srv.id] = { rnd, tiempo: hora };
+      programarEvento(mundo.agenda, {
+        tipo: 'llegada_cliente',
+        hora,
+        nombre: `llegada_${srv.key}`,
+        servicioId: srv.id,
+      });
+    }
+
+    // Programar primeras ocurrencias de interrupciones locales
+    (srv.interrupciones || []).forEach((intDef) => {
+      const { value } = generarTiempoContinuo(intDef.primera_ocurrencia_dist);
+      programarEvento(mundo.agenda, {
+        tipo: 'inicio_interrupcion',
+        hora: Math.max(MIN_TIEMPO_POSITIVO, value),
+        nombre: `interrupcion_${srv.key}_${intDef.nombre}`,
+        scope: 'local',
+        def: intDef,
+        servicioId: srv.id,
+      });
+    });
+  });
+
+  // Programar interrupciones de polivalentes
+  mundo.polivalentesRuntime.forEach((pol) => {
+    (pol.interrupciones || []).forEach((intDef) => {
+      const { value } = generarTiempoContinuo(intDef.primera_ocurrencia_dist);
+      programarEvento(mundo.agenda, {
+        tipo: 'inicio_interrupcion',
+        hora: Math.max(MIN_TIEMPO_POSITIVO, value),
+        nombre: `interrupcion_${pol.nombre}_${intDef.nombre}`,
+        scope: 'polivalente',
+        def: intDef,
+        polId: pol.id,
+      });
+    });
+  });
+
+  // Programar interrupciones globales
+  (config.interrupciones_globales || []).forEach((intG) => {
+    const { value } = generarTiempoContinuo(intG.primera_ocurrencia_dist);
+    programarEvento(mundo.agenda, {
+      tipo: 'inicio_interrupcion',
+      hora: Math.max(MIN_TIEMPO_POSITIVO, value),
+      nombre: `interrupcion_global_${intG.nombre}`,
+      scope: 'global',
+      def: intG,
+    });
+  });
+
   const filasParaDisplay = [];
-  const clientesRegistrados = {};
-  const colas = {};
-
-  todosLosServicios.forEach((servicio) => {
-    clientesRegistrados[servicio] = 0;
-    colas[servicio] = tieneConfiguracionPrioridad(servicio, config)
-      ? { cola_con_prioridad: [], cola_sin_prioridad: [] }
-      : [];
-  });
-
-  const simularPorTiempo = config.simulacion.tipo_simulacion === 'tiempo';
-  const horasASimular = config.simulacion.tiempo_simulacion;
-  const cantidadDeFilasObjetivo = config.simulacion.cantidad_de_filas;
-  const filaInicioDisplay = config.simulacion.fila_desde - 1;
-  const filasAMostrarCount = config.simulacion.filas_a_mostrar;
-
+  let relojActual = 0;
   let indiceFila = 0;
-  let filaActual = inicializarSimulacion({
-    config,
-    eventos,
-    clientesRegistrados,
-    todosLosServicios,
-    plantillaFilaBase: plantillaFila,
-    mapaAbreviaciones,
-  });
 
-  if (
-    indiceFila >= filaInicioDisplay &&
-    filasParaDisplay.length < filasAMostrarCount
-  ) {
-    filasParaDisplay.push(filaActual);
+  // Fila inicial t = 0
+  if (filaInicioDisplay === 1 && filasParaDisplay.length < filasAMostrarCount) {
+    filasParaDisplay.push(
+      capturarInstantaneaFila({
+        indiceFila: 0,
+        eventoNombre: 'inicio_simulacion',
+        reloj: 0,
+        serviciosRuntime: mundo.serviciosRuntime,
+        polivalentesRuntime: mundo.polivalentesRuntime,
+        llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+        derivacionActualPorServicio: mundo.derivacionActualPorServicio,
+      })
+    );
   }
 
-  let filaPrevia = filaActual;
-  let ultimaFilaCorte = null;
-  indiceFila += 1;
+  let ultimaInstantanea = filasParaDisplay[0] || null;
+  indiceFila = 1;
 
-  while (true) {
-    if (indiceFila > SAFEGUARD_MAX_ITERATIONS) {
-      console.warn(
-        'Simulación detenida: Se alcanzó el límite de seguridad de iteraciones.'
-      );
-      ultimaFilaCorte = filaActual;
-      break;
+  while (
+    indiceFila <= cantidadDeFilasObjetivo &&
+    indiceFila <= SAFEGUARD_MAX_ITERATIONS
+  ) {
+    const ev = extraerProximoEvento(mundo.agenda);
+    if (!ev) break;
+
+    acumularTiemposMundo(mundo, ev.hora, relojActual);
+    relojActual = ev.hora;
+    mundo.llegadaActualPorServicio = {};
+    mundo.derivacionActualPorServicio = {};
+
+    if (ev.tipo === 'llegada_cliente') {
+      const srv = mundo.serviciosPorId[ev.servicioId];
+      if (srv) {
+        const { value, rnd } = generarTiempoContinuo(srv.llegadas);
+        const dt = Math.max(MIN_TIEMPO_POSITIVO, value);
+        srv.proximaLlegadaHora = relojActual + dt;
+        mundo.llegadaActualPorServicio[srv.id] = { rnd, tiempo: dt };
+        programarEvento(mundo.agenda, {
+          tipo: 'llegada_cliente',
+          hora: relojActual + dt,
+          nombre: `llegada_${srv.key}`,
+          servicioId: srv.id,
+        });
+
+        // Capacidad global del sistema aplica únicamente a llegadas externas
+        if (mundo.clientesEnSistema >= mundo.capacidadGlobal) {
+          mundo.rechazadosCapacidadGlobal += 1;
+          srv.rechazadosGlobales += 1;
+        } else {
+          ingresarClienteAServicio(mundo, srv, relojActual, {
+            esDerivado: false,
+          });
+        }
+      }
+    } else if (
+      ev.tipo === 'fin_atencion' ||
+      ev.tipo === 'fin_atencion_polivalente'
+    ) {
+      procesarFinAtencionGeneral(mundo, ev, relojActual);
+    } else if (ev.tipo === 'fin_traslado_polivalente') {
+      const pol = mundo.servidoresPorId[ev.polId];
+      if (pol && pol.estado === 'en_transito') {
+        pol.servicioActualId = pol.trasladoDestinoId;
+        pol.servicioActualNombre = pol.trasladoDestinoNombre;
+        pol.trasladoDestinoId = null;
+        pol.trasladoDestinoNombre = null;
+        pol.eventoFinTraslado = null;
+        pol.finEventoHora = null;
+        pol.estado = 'libre';
+
+        const srvDest = mundo.serviciosPorId[pol.servicioActualId];
+        if (
+          !srvDest ||
+          !intentarDespacharPolivalenteHaciaServicio(
+            mundo,
+            pol,
+            srvDest,
+            relojActual
+          )
+        ) {
+          despacharPolivalenteLibre(mundo, pol, relojActual);
+        }
+      }
+    } else if (ev.tipo === 'disconformidad_cliente') {
+      const { cliente, servicioId, colaId } = ev;
+      const srv = mundo.serviciosPorId[servicioId];
+      const cola = srv?.colasPorId[colaId];
+      if (
+        srv &&
+        cola &&
+        cliente.esperoEnCola &&
+        !cliente.abandonado &&
+        cola.clientes.includes(cliente) &&
+        !cliente.esDisconforme
+      ) {
+        cliente.esDisconforme = true;
+        cliente.eventoDisconformidad = null;
+        cola.disconformes += 1;
+        srv.disconformes += 1;
+      }
+    } else if (ev.tipo === 'abandono_cliente') {
+      const { cliente, servicioId, colaId } = ev;
+      const srv = mundo.serviciosPorId[servicioId];
+      const cola = srv?.colasPorId[colaId];
+      if (srv && cola) {
+        const idx = cola.clientes.indexOf(cliente);
+        if (idx !== -1) {
+          cola.clientes.splice(idx, 1);
+          cliente.abandonado = true;
+          // Abandono prevalece sobre disconformidad acumulada si ya había superado el umbral
+          if (cliente.esDisconforme) {
+            cliente.esDisconforme = false;
+            cola.disconformes = Math.max(0, cola.disconformes - 1);
+            srv.disconformes = Math.max(0, srv.disconformes - 1);
+          }
+          cancelarTimersDeCliente(cliente);
+          cola.esperaAcumulada += Math.max(
+            0,
+            relojActual - cliente.horaIngresoCola
+          );
+          cola.abandonos += 1;
+          srv.abandonos += 1;
+          mundo.clientesEnSistema = Math.max(0, mundo.clientesEnSistema - 1);
+        }
+      }
+    } else if (ev.tipo === 'inicio_interrupcion') {
+      procesarInicioInterrupcion(mundo, ev, relojActual);
+    } else if (ev.tipo === 'fin_interrupcion') {
+      procesarFinInterrupcion(mundo, ev, relojActual);
     }
 
-    const evento = encontrarProximoEvento({ eventos });
-    if (!evento) {
-      ultimaFilaCorte = filaActual;
-      break;
-    }
-
-    if (simularPorTiempo && evento.hora > horasASimular) {
-      ultimaFilaCorte = filaPrevia;
-      break;
-    }
-
-    if (!simularPorTiempo && indiceFila >= cantidadDeFilasObjetivo) {
-      ultimaFilaCorte = filaActual;
-      break;
-    }
-
-    filaActual = clonarEstado(filaPrevia);
-    setNullsFila(filaActual, evento.hora, todosLosServicios);
-    filaActual.simulacion = indiceFila;
-    filaActual.evento = evento.nombre;
-    filaActual.reloj = evento.hora;
-
-    acumularTiemposOcupacion(filaActual, filaPrevia, todosLosServicios);
-
-    procesarEvento({
-      evento,
-      filaActual,
-      eventos,
-      colas,
-      config,
-      clientesRegistrados,
-      mapaAbreviaciones,
+    ultimaInstantanea = capturarInstantaneaFila({
+      indiceFila,
+      eventoNombre: ev.nombre,
+      reloj: relojActual,
+      serviciosRuntime: mundo.serviciosRuntime,
+      polivalentesRuntime: mundo.polivalentesRuntime,
+      llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+      derivacionActualPorServicio: mundo.derivacionActualPorServicio,
     });
 
     if (
       indiceFila >= filaInicioDisplay &&
       filasParaDisplay.length < filasAMostrarCount
     ) {
-      filasParaDisplay.push(filaActual);
+      filasParaDisplay.push(ultimaInstantanea);
     }
 
-    filaPrevia = filaActual;
     indiceFila += 1;
   }
 
-  if (ultimaFilaCorte === null) {
-    ultimaFilaCorte = filaActual;
+  if (
+    ultimaInstantanea &&
+    filasParaDisplay[filasParaDisplay.length - 1]?.simulacion !==
+      ultimaInstantanea.simulacion
+  ) {
+    filasParaDisplay.push(ultimaInstantanea);
   }
 
-  filasParaDisplay.push(ultimaFilaCorte);
-
-  const metricas = generarMetricas(ultimaFilaCorte, todosLosServicios, config);
+  const metricas = generarMetricasFinales({
+    relojFinal: relojActual,
+    serviciosRuntime: mundo.serviciosRuntime,
+    polivalentesRuntime: mundo.polivalentesRuntime,
+    rechazadosCapacidadGlobal: mundo.rechazadosCapacidadGlobal,
+    capacidadGlobalSistema: mundo.capacidadGlobal,
+  });
 
   return {
-    cabeceras: plantillaCabeceras,
+    cabeceras,
     filas: filasParaDisplay,
     metricas,
   };
