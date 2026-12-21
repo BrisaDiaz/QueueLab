@@ -3,6 +3,7 @@ import { gestorSimulacion } from './services';
 import { useSimulationConfig } from './hooks';
 import AppHeader from './components/layout/AppHeader';
 import ConfiguracionView from './components/configuracion/ConfiguracionView';
+import SystemDiagramView from './components/diagrama/SystemDiagramView';
 import ResultadosView from './components/resultados/ResultadosView';
 import VectorEstadoView from './components/vector/VectorEstadoView';
 
@@ -89,6 +90,10 @@ export default function App() {
           isDisabled={isLoading}
           onRunSimulation={handleRunSimulation}
         />
+      )}
+
+      {vistaActiva === 'diagrama' && (
+        <SystemDiagramView configState={configState} />
       )}
 
       {vistaActiva === 'resultados' && resultados && (
