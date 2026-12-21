@@ -1,375 +1,345 @@
 import { useState } from 'react';
 import {
-  obtenerNombreServicio,
-  serviciosIniciales,
-} from '../../services/config';
-import {
+  formatearDecimal,
   formatearEntero,
   obtenerClasesBadgeOcupacion,
   obtenerIconoServicio,
 } from '../../utils/serviceUiConfig';
 import { formatHoursToHHMMSS } from '../../utils/timeFormatter';
 
-const formatNombre = (serviceKey, configuracion) =>
-  configuracion?.servicios?.[serviceKey]?.nombre ||
-  obtenerNombreServicio(serviceKey);
-
-const formatDiff = (value, isDecreaseGood = false) => {
-  if (value === null || value === undefined || Number.isNaN(value)) {
-    return {
-      text: 'N/A',
-      badgeClass: 'bg-light-surface-container text-light-on-surface-variant',
-    };
-  }
-
-  const absText = `${Math.abs(value).toFixed(1)}%`;
-  if (value > 0) {
-    return {
-      text: `↑ ${absText}`,
-      badgeClass: isDecreaseGood
-        ? 'bg-light-error-container text-light-on-error-container'
-        : 'bg-success-container text-on-success-container',
-    };
-  }
-  if (value < 0) {
-    return {
-      text: `↓ ${absText}`,
-      badgeClass: isDecreaseGood
-        ? 'bg-success-container text-on-success-container'
-        : 'bg-light-error-container text-light-on-error-container',
-    };
-  }
-  return {
-    text: `= ${absText}`,
-    badgeClass: 'bg-light-surface-container text-light-on-surface-variant',
-  };
+const descargarArchivo = (contenido, nombreArchivo, tipoMime) => {
+  const blob = new Blob([contenido], { type: tipoMime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = nombreArchivo;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
-function ServiceMetricsCard({ serviceKey, data, configuracion }) {
-  const [tab, setTab] = useState('general');
-  const esPersonalizado = !serviciosIniciales.includes(serviceKey);
-  const tienePrioridad = Boolean(
-    data.colas?.con_prioridad || data.colas?.sin_prioridad
+const exportarMetricasCSV = (metricas) => {
+  const encabezados = [
+    'Servicio',
+    'Atendidos',
+    'EnColaFinal',
+    'Abandonos',
+    'Rechazados',
+    'Disconformes',
+    'PorcDisconformes',
+    'EsperaPromedioH',
+    'OcupacionPorc',
+    'MaxCola',
+  ];
+  const filas = Object.values(metricas.servicios || {}).map((s) =>
+    [
+      `"${String(s.nombre || '').replace(/"/g, '""')}"`,
+      s.clientes_atendidos,
+      s.clientes_en_cola_final,
+      s.abandonos,
+      s.rechazados,
+      s.clientes_disconformes,
+      s.porcentaje_disconformes.toFixed(2),
+      s.tiempo_promedio_de_espera.toFixed(6),
+      s.porcentaje_de_ocupacion.toFixed(2),
+      s.maxima_cola,
+    ].join(',')
   );
-  const ocupacion = data.porcentaje_de_ocupacion || 0;
-  const nombre = formatNombre(serviceKey, configuracion);
+  const csv = [encabezados.join(','), ...filas].join('\n');
+  descargarArchivo(
+    csv,
+    `queuelab_resultados_${new Date().toISOString().slice(0, 10)}.csv`,
+    'text/csv;charset=utf-8;'
+  );
+};
+
+const exportarMetricasJSON = (metricas, configuracion) => {
+  const payload = {
+    exportado_en: new Date().toISOString(),
+    configuracion,
+    metricas,
+  };
+  descargarArchivo(
+    JSON.stringify(payload, null, 2),
+    `queuelab_resultados_${new Date().toISOString().slice(0, 10)}.json`,
+    'application/json'
+  );
+};
+
+function ServiceResultsCard({ servicio }) {
+  const [colaActivaId, setColaActivaId] = useState('todas');
+
+  const colas = servicio.colas || [];
+  const tieneMultiplesColas = colas.length > 1;
+  const colaSeleccionada =
+    colaActivaId === 'todas'
+      ? null
+      : colas.find((c) => c.id === colaActivaId) || null;
+
+  const badgeOcup = obtenerClasesBadgeOcupacion(
+    servicio.porcentaje_de_ocupacion
+  );
+
+  const hayInterrupcionPermanente = (servicio.servidores || []).some(
+    (s) => s.tiene_interrupcion_permanente
+  );
 
   return (
-    <article
-      className={`group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-xl flex flex-col gap-gutter-lg ${
-        tienePrioridad
-          ? 'shadow-[0_4px_14px_rgba(0,67,82,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
-          : 'shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)]'
-      }`}
-    >
-      <header className='flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-surface-container-high pb-gutter-md'>
-        <div className='flex items-center gap-gutter-md'>
-          <div
-            className={`w-9 h-9 rounded transition-colors duration-state-change flex items-center justify-center shrink-0 ${
-              esPersonalizado
-                ? 'bg-light-secondary-container text-light-on-secondary-container group-hover:bg-light-secondary group-hover:text-light-on-secondary'
-                : 'bg-light-primary-tint text-light-on-primary-tint group-hover:bg-light-primary group-hover:text-light-on-primary'
-            }`}
-          >
-            <span
-              className='material-symbols-outlined text-[20px]'
-              aria-hidden='true'
-            >
-              {obtenerIconoServicio(serviceKey, esPersonalizado)}
+    <article className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded shadow-[0_2px_6px_rgba(0,67,82,0.05)] p-gutter-xl flex flex-col gap-gutter-lg'>
+      {/* Encabezado */}
+      <header className='flex flex-wrap items-start justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+        <div className='flex items-center gap-gutter-md min-w-0'>
+          <div className='w-10 h-10 rounded bg-light-primary-tint text-light-on-primary-tint flex items-center justify-center shrink-0'>
+            <span className='material-symbols-outlined text-[20px]'>
+              {obtenerIconoServicio(servicio)}
             </span>
           </div>
-          <div className='flex flex-wrap items-center gap-gutter-sm'>
-            <h3 className='font-title text-title-md text-light-on-surface'>
-              {nombre}
+          <div className='min-w-0'>
+            <h3 className='font-title text-title-md text-light-on-surface truncate'>
+              {servicio.nombre}
             </h3>
-            {esPersonalizado && (
-              <span
-                role='status'
-                className='inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container border border-light-secondary/20'
-              >
-                <span className='font-label text-label-sm'>Personalizado</span>
+            {!servicio.tiene_llegadas_directas && (
+              <span className='font-body text-body-sm text-light-primary'>
+                Solo clientes por derivación
               </span>
             )}
           </div>
         </div>
+
+        <span
+          className={`px-2.5 py-0.5 rounded-full font-mono text-label-md ${badgeOcup}`}
+        >
+          Ocupación: {formatearDecimal(servicio.porcentaje_de_ocupacion, 1)}%
+        </span>
       </header>
 
-      {tienePrioridad ? (
-        <div className='flex flex-col gap-gutter-md'>
-          <div
-            role='tablist'
-            aria-label={`Desglose de colas en ${nombre}`}
-            className='grid grid-cols-3 p-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant gap-gutter-xs'
-          >
-            {[
-              { key: 'general', label: 'General' },
-              { key: 'con_prioridad', label: 'Con prioridad' },
-              { key: 'sin_prioridad', label: 'Sin prioridad' },
-            ].map((item) => (
+      {/* Indicadores principales (incluyendo Disconformidad, Abandonos y Rechazos) */}
+      <dl className='grid grid-cols-2 sm:grid-cols-3 gap-gutter-md'>
+        <div className='rounded bg-light-surface-container-low p-gutter-sm'>
+          <dt className='font-body text-body-sm text-light-on-surface-variant'>
+            Atendidos
+          </dt>
+          <dd className='font-mono text-mono-lg text-light-on-surface tabular-nums'>
+            {formatearEntero(servicio.clientes_atendidos)}
+          </dd>
+        </div>
+
+        <div className='rounded bg-light-surface-container-low p-gutter-sm'>
+          <dt className='font-body text-body-sm text-light-on-surface-variant'>
+            Espera promedio
+          </dt>
+          <dd className='font-mono text-mono-lg text-light-on-surface tabular-nums'>
+            {formatHoursToHHMMSS(servicio.tiempo_promedio_de_espera)}
+          </dd>
+        </div>
+
+        <div className='rounded bg-light-surface-container-low p-gutter-sm'>
+          <dt className='font-body text-body-sm text-light-on-surface-variant'>
+            Máx. en cola (final: {servicio.clientes_en_cola_final})
+          </dt>
+          <dd className='font-mono text-mono-lg text-light-on-surface tabular-nums'>
+            {formatearEntero(servicio.maxima_cola)}
+          </dd>
+        </div>
+
+        <div className='rounded bg-light-surface-container-low p-gutter-sm'>
+          <dt className='font-body text-body-sm text-light-on-surface-variant'>
+            Abandonos
+          </dt>
+          <dd className='font-mono text-mono-md text-light-error tabular-nums'>
+            {formatearEntero(servicio.abandonos)}
+          </dd>
+        </div>
+
+        <div className='rounded bg-light-surface-container-low p-gutter-sm'>
+          <dt className='font-body text-body-sm text-light-on-surface-variant'>
+            Rechazados
+          </dt>
+          <dd className='font-mono text-mono-md text-light-error tabular-nums'>
+            {formatearEntero(servicio.rechazados)}
+          </dd>
+        </div>
+
+        <div className='rounded bg-warning-container/60 p-gutter-sm'>
+          <dt className='font-body text-body-sm text-on-warning-container'>
+            Clientes disconformes
+          </dt>
+          <dd className='font-mono text-mono-md text-on-warning-container tabular-nums'>
+            {formatearEntero(servicio.clientes_disconformes)}{' '}
+            <span className='text-body-sm'>
+              ({formatearDecimal(servicio.porcentaje_disconformes, 1)}%)
+            </span>
+          </dd>
+        </div>
+      </dl>
+
+      {/* Desglose por cola (pestañas dinámicas para N colas) */}
+      {tieneMultiplesColas && (
+        <div className='flex flex-col gap-gutter-sm'>
+          <div className='flex flex-wrap gap-1 border-b border-light-outline-variant/60 pb-2'>
+            <button
+              type='button'
+              onClick={() => setColaActivaId('todas')}
+              className={`px-2.5 py-1 rounded font-label text-label-sm transition-colors ${
+                colaActivaId === 'todas'
+                  ? 'bg-light-primary text-light-on-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              Todas las colas ({colas.length})
+            </button>
+            {colas.map((cola) => (
               <button
-                key={item.key}
-                role='tab'
+                key={cola.id}
                 type='button'
-                aria-selected={tab === item.key}
-                onClick={() => setTab(item.key)}
-                className={`px-gutter-sm py-gutter-xs rounded-sm transition-colors duration-state-change ${
-                  tab === item.key
-                    ? 'bg-light-surface-container-lowest text-light-primary shadow-sm border border-light-outline-variant/80'
-                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                onClick={() => setColaActivaId(cola.id)}
+                className={`px-2.5 py-1 rounded font-label text-label-sm transition-colors ${
+                  colaActivaId === cola.id
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface'
                 }`}
               >
-                <span className='font-label text-label-md'>{item.label}</span>
+                P{cola.prioridad} · {cola.nombre}
               </button>
             ))}
           </div>
 
-          {tab === 'general' && (
-            <dl className='grid grid-cols-2 sm:grid-cols-3 gap-gutter-md'>
-              <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                  Clientes atendidos
-                </dt>
-                <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-                  {formatearEntero(data.clientes_atendidos || 0)}
-                </dd>
+          {colaSeleccionada ? (
+            <div className='grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm rounded border border-light-outline-variant/60 bg-light-surface-container-low p-gutter-sm font-body text-body-sm'>
+              <div>
+                <span className='text-light-on-surface-variant block'>
+                  Atendidos
+                </span>
+                <strong className='font-mono'>
+                  {colaSeleccionada.clientes_atendidos}
+                </strong>
               </div>
-              <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                  No atendidos
-                </dt>
-                <dd
-                  className={`font-mono text-mono-lg tabular-nums ${
-                    (data.clientes_no_atendidos || 0) > 0
-                      ? 'text-light-error'
-                      : 'text-success'
-                  }`}
+              <div>
+                <span className='text-light-on-surface-variant block'>
+                  Espera prom.
+                </span>
+                <strong className='font-mono'>
+                  {formatHoursToHHMMSS(
+                    colaSeleccionada.tiempo_promedio_de_espera
+                  )}
+                </strong>
+              </div>
+              <div>
+                <span className='text-light-on-surface-variant block'>
+                  Long. máx.
+                </span>
+                <strong className='font-mono'>
+                  {colaSeleccionada.longitud_maxima}
+                </strong>
+              </div>
+              <div>
+                <span className='text-light-on-surface-variant block'>
+                  Aband. / Disconf.
+                </span>
+                <strong className='font-mono'>
+                  {colaSeleccionada.abandonos} /{' '}
+                  {colaSeleccionada.clientes_disconformes}
+                </strong>
+              </div>
+            </div>
+          ) : (
+            <div className='max-h-40 overflow-y-auto flex flex-col gap-1 pr-1'>
+              {colas.map((cola) => (
+                <div
+                  key={cola.id}
+                  className='flex flex-wrap items-center justify-between gap-2 rounded border border-light-outline-variant/50 bg-light-surface-container-low px-gutter-sm py-1 font-body text-body-sm'
                 >
-                  {formatearEntero(data.clientes_no_atendidos || 0)}
-                </dd>
-              </div>
-              <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                  Ocupación
-                </dt>
-                <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-                  {ocupacion.toFixed(1)}%
-                </dd>
-              </div>
-              <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1 col-span-2 sm:col-span-3'>
-                <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                  Tiempo de espera promedio
-                </dt>
-                <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-                  {formatHoursToHHMMSS(data.tiempo_promedio_de_espera)}
-                </dd>
-              </div>
-            </dl>
+                  <span className='font-label text-light-on-surface'>
+                    P{cola.prioridad} · {cola.nombre} ({cola.disciplina})
+                  </span>
+                  <span className='font-mono text-mono-sm text-light-on-surface-variant'>
+                    At: {cola.clientes_atendidos} · Esp:{' '}
+                    {formatHoursToHHMMSS(cola.tiempo_promedio_de_espera)} ·
+                    Disconf: {cola.clientes_disconformes}
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
-
-          {(tab === 'con_prioridad' || tab === 'sin_prioridad') &&
-            data.colas?.[tab] && (
-              <dl className='grid grid-cols-2 sm:grid-cols-3 gap-gutter-md'>
-                <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                  <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                    Clientes atendidos
-                  </dt>
-                  <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-                    {formatearEntero(data.colas[tab].clientes_atendidos || 0)}
-                  </dd>
-                </div>
-                <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                  <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                    No atendidos
-                  </dt>
-                  <dd
-                    className={`font-mono text-mono-lg tabular-nums ${
-                      (data.colas[tab].clientes_no_atendidos || 0) > 0
-                        ? 'text-light-error'
-                        : 'text-success'
-                    }`}
-                  >
-                    {formatearEntero(
-                      data.colas[tab].clientes_no_atendidos || 0,
-                    )}
-                  </dd>
-                </div>
-                <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-                  <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                    Cola máxima
-                  </dt>
-                  <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-                    {formatearEntero(data.colas[tab].longitud_maxima || 0)}
-                  </dd>
-                </div>
-                <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1 col-span-2 sm:col-span-3'>
-                  <dt className='font-body text-body-sm text-light-on-surface-variant'>
-                    Tiempo de espera promedio (
-                    {tab === 'con_prioridad'
-                      ? 'con prioridad'
-                      : 'sin prioridad'}
-                    )
-                  </dt>
-                  <dd
-                    className={`font-mono text-mono-lg tabular-nums ${
-                      tab === 'con_prioridad'
-                        ? 'text-light-primary'
-                        : 'text-light-on-surface'
-                    }`}
-                  >
-                    {formatHoursToHHMMSS(
-                      data.colas[tab].tiempo_promedio_de_espera,
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            )}
         </div>
-      ) : (
-        <dl className='grid grid-cols-2 sm:grid-cols-3 gap-gutter-md'>
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-            <dt className='font-body text-body-sm text-light-on-surface-variant'>
-              Clientes atendidos
-            </dt>
-            <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-              {formatearEntero(data.clientes_atendidos || 0)}
-            </dd>
-          </div>
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-            <dt className='font-body text-body-sm text-light-on-surface-variant'>
-              No atendidos
-            </dt>
-            <dd
-              className={`font-mono text-mono-lg tabular-nums ${
-                (data.clientes_no_atendidos || 0) > 0
-                  ? 'text-light-error'
-                  : 'text-success'
-              }`}
-            >
-              {formatearEntero(data.clientes_no_atendidos || 0)}
-            </dd>
-          </div>
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-            <dt className='font-body text-body-sm text-light-on-surface-variant'>
-              Cola máxima
-            </dt>
-            <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-              {formatearEntero(data.colas?.principal?.longitud_maxima || 0)}
-            </dd>
-          </div>
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1 col-span-2'>
-            <dt className='font-body text-body-sm text-light-on-surface-variant'>
-              Tiempo de espera promedio
-            </dt>
-            <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-              {formatHoursToHHMMSS(data.tiempo_promedio_de_espera)}
-            </dd>
-          </div>
-
-          <div className='bg-light-surface-container-low border border-light-outline-variant/60 rounded p-gutter-md flex flex-col gap-1'>
-            <dt className='font-body text-body-sm text-light-on-surface-variant'>
-              Ocupación
-            </dt>
-            <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-              {ocupacion.toFixed(1)}%
-            </dd>
-          </div>
-        </dl>
       )}
+
+      {/* Desglose por tipo de solicitud */}
+      {servicio.tipos_solicitud?.length > 1 && (
+        <div className='flex flex-col gap-1'>
+          <span className='font-label text-label-sm text-light-on-surface-variant'>
+            Desglose por tipo de solicitud
+          </span>
+          <div className='grid grid-cols-1 sm:grid-cols-2 gap-1.5'>
+            {servicio.tipos_solicitud.map((sol) => (
+              <div
+                key={sol.id}
+                className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex items-center justify-between font-body text-body-sm'
+              >
+                <span className='truncate'>{sol.nombre}</span>
+                <span className='font-mono text-mono-sm text-light-on-surface'>
+                  {sol.clientes_atendidos} cl ·{' '}
+                  {formatHoursToHHMMSS(sol.tiempo_promedio_atencion)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Desglose por servidor dedicado */}
+      <div className='flex flex-col gap-1.5'>
+        <span className='font-label text-label-sm text-light-on-surface-variant'>
+          Ocupación por servidor dedicado ({servicio.servidores?.length || 0})
+        </span>
+        <div className='max-h-44 overflow-y-auto flex flex-col gap-1.5 pr-1'>
+          {(servicio.servidores || []).map((srv) => (
+            <div
+              key={srv.id}
+              className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
+            >
+              <div className='flex items-center justify-between gap-2'>
+                <span className='font-label text-label-md text-light-on-surface'>
+                  {srv.nombre}
+                  {srv.tiene_interrupcion_permanente && (
+                    <span className='ml-1.5 font-body text-body-sm text-on-warning-container'>
+                      (Perm. @{' '}
+                      {formatHoursToHHMMSS(
+                        srv.instante_interrupcion_permanente
+                      )}
+                      )
+                    </span>
+                  )}
+                </span>
+                <span className='font-mono text-mono-sm text-light-primary'>
+                  {formatearDecimal(srv.porcentaje_ocupacion, 1)}% ·{' '}
+                  {srv.clientes_atendidos} cl
+                </span>
+              </div>
+              <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                <div
+                  style={{ width: `${Math.min(100, srv.porcentaje_ocupacion)}%` }}
+                  className='bg-light-primary h-full'
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        {hayInterrupcionPermanente && (
+          <p className='font-body text-body-sm text-on-warning-container bg-warning-container/60 rounded px-gutter-sm py-1'>
+            En servidores con interrupción permanente, el % de ocupación se
+            calcula sobre su ventana efectiva hasta el corte.
+          </p>
+        )}
+      </div>
     </article>
   );
 }
 
-function ComparisonScenarioBox({ titulo, badgeText, esPersonalizado, data }) {
-  const maxCola =
-    data.colas?.principal?.longitud_maxima ??
-    Math.max(
-      data.colas?.con_prioridad?.longitud_maxima || 0,
-      data.colas?.sin_prioridad?.longitud_maxima || 0
-    );
-
-  return (
-    <div className='bg-light-surface-container-low border border-light-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md'>
-      <div className='flex items-center justify-between gap-gutter-sm'>
-        <h3 className='font-title text-title-md text-light-on-surface'>
-          {titulo}
-        </h3>
-        <span
-          role='status'
-          className={`inline-flex items-center px-gutter-sm py-0.5 rounded-full border shrink-0 ${
-            esPersonalizado
-              ? 'bg-light-secondary-container text-light-on-secondary-container border-light-secondary/20'
-              : 'bg-light-primary-tint text-light-on-primary-tint border-light-primary/20'
-          }`}
-        >
-          <span className='font-label text-label-sm'>{badgeText}</span>
-        </span>
-      </div>
-
-      <dl className='grid grid-cols-2 sm:grid-cols-3 gap-gutter-sm'>
-        <div className='bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-sm p-gutter-md flex flex-col gap-0.5'>
-          <dt className='font-body text-body-sm text-light-on-surface-variant'>
-            Atendidos
-          </dt>
-          <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-            {formatearEntero(data.clientes_atendidos || 0)}
-          </dd>
-        </div>
-        <div className='bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-sm p-gutter-md flex flex-col gap-0.5'>
-          <dt className='font-body text-body-sm text-light-on-surface-variant'>
-            No atendidos
-          </dt>
-          <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-            {formatearEntero(data.clientes_no_atendidos || 0)}
-          </dd>
-        </div>
-        <div className='bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-sm p-gutter-md flex flex-col gap-0.5'>
-          <dt className='font-body text-body-sm text-light-on-surface-variant'>
-            Cola máxima
-          </dt>
-          <dd className='font-mono text-mono-lg tabular-nums text-light-on-surface'>
-            {formatearEntero(maxCola)}
-          </dd>
-        </div>
-        <div className='bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-sm p-gutter-md flex flex-col gap-0.5 col-span-2 sm:col-span-2'>
-          <dt className='font-body text-body-sm text-light-on-surface-variant'>
-            Espera promedio
-          </dt>
-          <dd className='font-mono text-mono-md tabular-nums text-light-on-surface'>
-            {formatHoursToHHMMSS(data.tiempo_promedio_de_espera)}
-          </dd>
-        </div>
-        <div className='bg-light-surface-container-lowest border border-light-outline-variant/60 rounded-sm p-gutter-md flex flex-col gap-0.5'>
-          <dt className='font-body text-body-sm text-light-on-surface-variant'>
-            Ocupación
-          </dt>
-          <dd className='font-mono text-mono-md tabular-nums text-light-on-surface'>
-            {(data.porcentaje_de_ocupacion || 0).toFixed(1)}%
-          </dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
-
-function DifferencePill({ label, value, isDecreaseGood }) {
-  const { text, badgeClass } = formatDiff(value, isDecreaseGood);
-  return (
-    <div className='bg-light-surface-container-lowest border border-light-outline-variant/70 rounded-sm p-gutter-md flex items-center justify-between gap-gutter-sm'>
-      <span className='font-body text-body-sm text-light-on-surface-variant'>
-        {label}
-      </span>
-      <span
-        className={`inline-flex items-center gap-0.5 px-gutter-sm py-0.5 rounded-full font-mono text-label-sm tabular-nums shrink-0 ${badgeClass}`}
-      >
-        {text}
-      </span>
-    </div>
-  );
-}
-
 /**
- * Vista de resultados globales, métricas individuales por servicio
- * y análisis comparativo respecto a servicios de referencia.
+ * Vista de resultados de simulación de corrida única, libre de comparativas What-If,
+ * con exportación a JSON y CSV para análisis externo.
  */
 export default function ResultadosView({
   resultados,
@@ -379,453 +349,266 @@ export default function ResultadosView({
   const metricas = resultados?.metricas;
   if (!metricas) return null;
 
-  const servicios = Object.entries(metricas.servicios || {});
-  const serviciosPersonalizados = servicios.filter(
-    ([key]) => !serviciosIniciales.includes(key)
-  );
-  const serviciosBaseCount = servicios.length - serviciosPersonalizados.length;
-
-  const comparativasActivas = serviciosPersonalizados.filter(([key]) => {
-    const baseKey = configuracion?.servicios_personalizados?.find(
-      (s) => s.key === key
-    )?.servicio_base;
-    return baseKey && metricas.servicios[baseKey];
-  });
-
-  const max = metricas.valores_maximos;
+  const listaServicios = Object.values(metricas.servicios || {});
+  const maximos = metricas.valores_maximos || {};
+  const polivalentes = metricas.servidores_polivalentes || [];
 
   return (
-    <main className='flex-1 w-full max-w-[1360px] mx-auto px-page-margin py-gutter-xl flex flex-col gap-section'>
-      {/* Sección 1: Métricas del sistema */}
-      <section
-        aria-labelledby='system-metrics-heading'
-        className='flex flex-col gap-gutter-lg'
-      >
-        <div className='flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md'>
-          <div>
-            <h2
-              id='system-metrics-heading'
-              className='font-headline text-headline-md text-light-on-surface'
-            >
-              Métricas del sistema
-            </h2>
-            <p className='font-body text-body-md text-light-on-surface-variant'>
-              Indicadores globales consolidados tras completar la corrida de
-              simulación.
-            </p>
-          </div>
-          <span
-            role='status'
-            className='inline-flex items-center gap-gutter-xs px-gutter-sm py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint border border-light-primary/20 self-start sm:self-auto shrink-0'
-          >
-            <span
-              className='material-symbols-outlined text-[14px]'
-              aria-hidden='true'
-            >
-              check_circle
-            </span>
-            <span className='font-label text-label-sm'>
-              {formatearEntero(filasSimuladasCount)} filas simuladas
-            </span>
-          </span>
+    <main className='flex-1 w-full max-w-[1360px] mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-2xl'>
+      {/* Encabezado y exportación */}
+      <header className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-wrap items-center justify-between gap-gutter-lg'>
+        <div>
+          <h1 className='font-headline text-headline-sm text-light-on-surface'>
+            Resultados de Simulación
+          </h1>
+          <p className='font-body text-body-md text-light-on-surface-variant'>
+            Horizonte simulado:{' '}
+            <strong className='font-mono text-light-on-surface'>
+              {formatHoursToHHMMSS(metricas.tiempo_simulacion)}
+            </strong>{' '}
+            · Última fila capturada:{' '}
+            <strong className='font-mono text-light-on-surface'>
+              {formatearEntero(filasSimuladasCount)}
+            </strong>
+            {Number.isFinite(metricas.capacidad_global) && (
+              <>
+                {' '}
+                · Rechazos por capacidad global ({metricas.capacidad_global}):{' '}
+                <strong className='font-mono text-light-error'>
+                  {formatearEntero(metricas.rechazados_capacidad_global)}
+                </strong>
+              </>
+            )}
+          </p>
         </div>
 
-        <div className='grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-gutter-md items-stretch'>
-          {/* Hero Telemetry Card */}
-          <article className='h-full bg-light-primary text-light-on-primary border-[1.5px] border-light-primary rounded p-gutter-lg shadow-[0_4px_14px_rgba(0,67,82,0.16),inset_0_1px_0_rgba(255,255,255,0.15)] flex flex-col justify-between gap-gutter-lg'>
-            <div className='flex items-center justify-between gap-gutter-sm'>
-              <span className='font-label text-label-md text-light-on-primary/90'>
-                Tiempo total simulado
-              </span>
-              <div className='w-8 h-8 rounded bg-light-primary-container text-light-on-primary flex items-center justify-center shrink-0 border border-light-on-primary/15'>
-                <span
-                  className='material-symbols-outlined text-[18px]'
-                  aria-hidden='true'
-                >
-                  schedule
-                </span>
-              </div>
-            </div>
+        <div className='flex flex-wrap items-center gap-gutter-sm'>
+          <button
+            type='button'
+            onClick={() => exportarMetricasCSV(metricas)}
+            className='inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-primary font-label text-label-md'
+          >
+            <span className='material-symbols-outlined text-[18px]'>
+              download
+            </span>
+            <span>Exportar CSV</span>
+          </button>
+          <button
+            type='button'
+            onClick={() => exportarMetricasJSON(metricas, configuracion)}
+            className='inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded border border-light-primary bg-light-primary-tint text-light-primary hover:bg-light-primary hover:text-light-on-primary transition-colors font-label text-label-md'
+          >
+            <span className='material-symbols-outlined text-[18px]'>
+              data_object
+            </span>
+            <span>Exportar JSON</span>
+          </button>
+        </div>
+      </header>
 
-            <div className='flex flex-col gap-gutter-xs'>
-              <span className='font-mono text-display-lg tabular-nums text-light-on-primary'>
-                {formatHoursToHHMMSS(metricas.tiempo_simulacion)}
-              </span>
-              <span className='font-body text-body-sm text-light-on-primary/80'>
-                Duración total de la corrida
-              </span>
-            </div>
+      {/* Picos globales del sistema */}
+      <section aria-labelledby='kpis-summary-title'>
+        <h2
+          id='kpis-summary-title'
+          className='font-title text-title-md text-light-on-surface mb-gutter-md'
+        >
+          Indicadores Destacados
+        </h2>
+        <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md'>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Mayor espera promedio
+            </span>
+            <p className='font-mono text-headline-sm text-light-on-surface mt-1'>
+              {formatHoursToHHMMSS(maximos.tiempo_de_espera?.valor || 0)}
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.tiempo_de_espera?.servicioNombre || '-'}
+            </span>
+          </div>
 
-            <div className='pt-gutter-md border-t border-light-on-primary/15 flex items-center justify-between gap-gutter-sm'>
-              <span className='font-body text-body-sm text-light-on-primary/85'>
-                Servicios analizados
-              </span>
-              <span className='font-mono text-mono-md tabular-nums text-light-on-primary'>
-                {servicios.length}{' '}
-                <span className='text-body-sm font-body text-light-on-primary/75'>
-                  ({serviciosPersonalizados.length} pers.)
-                </span>
-              </span>
-            </div>
-          </article>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Mayor ocupación
+            </span>
+            <p className='font-mono text-headline-sm text-light-on-surface mt-1'>
+              {formatearDecimal(maximos.porcentaje_de_ocupacion?.valor || 0, 1)}%
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.porcentaje_de_ocupacion?.servicioNombre || '-'}
+            </span>
+          </div>
 
-          {/* Grid compacto 3x2 */}
-          <div className='grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-gutter-md items-stretch'>
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Mayor ocupación
-                </span>
-                <span className='w-7 h-7 rounded bg-warning-container text-on-warning-container group-hover:bg-warning group-hover:text-on-warning transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    speed
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-on-surface'>
-                  {max.porcentaje_de_ocupacion.valor.toFixed(1)}%
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {formatNombre(
-                    max.porcentaje_de_ocupacion.servicio,
-                    configuracion
-                  ) || '-'}
-                </span>
-              </div>
-            </article>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Más clientes atendidos
+            </span>
+            <p className='font-mono text-headline-sm text-light-on-surface mt-1'>
+              {formatearEntero(maximos.clientes_atendidos?.valor || 0)}
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.clientes_atendidos?.servicioNombre || '-'}
+            </span>
+          </div>
 
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Mayor espera promedio
-                </span>
-                <span className='w-7 h-7 rounded bg-light-error-container text-light-on-error-container group-hover:bg-light-error group-hover:text-light-on-error transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    hourglass_top
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-on-surface'>
-                  {formatHoursToHHMMSS(max.tiempo_de_espera.valor)}
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {formatNombre(max.tiempo_de_espera.servicio, configuracion) ||
-                    '-'}
-                </span>
-              </div>
-            </article>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Longitud máxima de cola
+            </span>
+            <p className='font-mono text-headline-sm text-light-on-surface mt-1'>
+              {formatearEntero(maximos.maxima_cola?.valor || 0)}
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.maxima_cola?.servicioNombre || '-'}
+            </span>
+          </div>
 
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Servicios analizados
-                </span>
-                <span className='w-7 h-7 rounded bg-success-container text-on-success-container group-hover:bg-success group-hover:text-on-success transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    hub
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-on-surface'>
-                  {servicios.length}
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {serviciosBaseCount} base · {serviciosPersonalizados.length}{' '}
-                  {serviciosPersonalizados.length === 1
-                    ? 'personalizado'
-                    : 'personalizados'}
-                </span>
-              </div>
-            </article>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Más abandonos y rechazos
+            </span>
+            <p className='font-mono text-headline-sm text-light-error mt-1'>
+              {formatearEntero(maximos.abandonos_y_rechazos?.valor || 0)}
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.abandonos_y_rechazos?.servicioNombre || '-'}
+            </span>
+          </div>
 
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Cola máxima
-                </span>
-                <span className='w-7 h-7 rounded bg-light-error-container text-light-on-error-container group-hover:bg-light-error group-hover:text-light-on-error transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    groups
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-on-surface'>
-                  {formatearEntero(max.maxima_cola.valor)}
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {formatNombre(max.maxima_cola.servicio, configuracion) || '-'}
-                </span>
-              </div>
-            </article>
-
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Clientes no atendidos
-                </span>
-                <span className='w-7 h-7 rounded bg-light-error-container text-light-on-error-container group-hover:bg-light-error group-hover:text-light-on-error transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    person_off
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-error'>
-                  {formatearEntero(max.clientes_no_atendidos.valor)}
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {formatNombre(
-                    max.clientes_no_atendidos.servicio,
-                    configuracion
-                  ) || '-'}
-                </span>
-              </div>
-            </article>
-
-            <article className='group h-full bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-lg shadow-[0_2px_8px_rgba(0,67,82,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] flex flex-col justify-between gap-gutter-sm'>
-              <div className='flex items-center justify-between gap-gutter-sm'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Atendidos (pico)
-                </span>
-                <span className='w-7 h-7 rounded bg-success-container text-on-success-container group-hover:bg-success group-hover:text-on-success transition-colors duration-state-change flex items-center justify-center shrink-0'>
-                  <span
-                    className='material-symbols-outlined text-[16px]'
-                    aria-hidden='true'
-                  >
-                    person_check
-                  </span>
-                </span>
-              </div>
-              <div className='flex flex-col gap-0.5'>
-                <span className='font-mono text-headline-lg tabular-nums text-light-on-surface'>
-                  {formatearEntero(max.clientes_atendidos.valor)}
-                </span>
-                <span className='font-body text-body-sm text-light-on-surface-variant'>
-                  {formatNombre(
-                    max.clientes_atendidos.servicio,
-                    configuracion
-                  ) || '-'}
-                </span>
-              </div>
-            </article>
+          <div className='rounded border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md'>
+            <span className='font-body text-body-sm text-light-on-surface-variant'>
+              Más clientes disconformes
+            </span>
+            <p className='font-mono text-headline-sm text-on-warning-container mt-1'>
+              {formatearEntero(maximos.clientes_disconformes?.valor || 0)}
+            </p>
+            <span className='font-label text-label-md text-light-primary'>
+              {maximos.clientes_disconformes?.servicioNombre || '-'}
+            </span>
           </div>
         </div>
       </section>
 
-      {/* Sección 2: Métricas de servicios */}
-      <section
-        aria-labelledby='service-metrics-heading'
-        className='flex flex-col gap-gutter-lg'
-      >
-        <div className='flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md'>
-          <div>
-            <h2
-              id='service-metrics-heading'
-              className='font-headline text-headline-md text-light-on-surface'
-            >
-              Métricas de servicios
-            </h2>
-            <p className='font-body text-body-md text-light-on-surface-variant'>
-              Desempeño individual por ventanilla, incluyendo desglose de colas
-              con prioridad.
-            </p>
-          </div>
-          <span className='font-label text-label-md text-light-on-surface-variant shrink-0'>
-            {servicios.length} servicios evaluados
-          </span>
-        </div>
+      {/* Servidores Polivalentes (Ocioso / Ocupado / En tránsito / Interrumpido) */}
+      {polivalentes.length > 0 && (
+        <section
+          aria-labelledby='polivalent-results-title'
+          className='flex flex-col gap-gutter-md'
+        >
+          <h2
+            id='polivalent-results-title'
+            className='font-title text-title-lg text-light-on-surface'
+          >
+            Rendimiento de Servidores Polivalentes
+          </h2>
+          <div className='grid grid-cols-1 md:grid-cols-2 gap-gutter-lg'>
+            {polivalentes.map((pol) => (
+              <article
+                key={pol.id}
+                className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-md'
+              >
+                <div className='flex items-center justify-between gap-2'>
+                  <h3 className='font-title text-title-md text-light-on-surface'>
+                    {pol.nombre}
+                  </h3>
+                  <span className='font-mono text-mono-sm text-light-primary'>
+                    {formatearEntero(pol.clientes_atendidos)} atendidos ·{' '}
+                    {formatearEntero(pol.traslados_realizados)} traslados
+                  </span>
+                </div>
 
-        <div className='grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch'>
-          {servicios.map(([key, data]) => (
-            <ServiceMetricsCard
-              key={key}
-              serviceKey={key}
-              data={data}
-              configuracion={configuracion}
-            />
+                {/* Barra apilada de 4 estados: Ocupado, En tránsito, Interrumpido, Ocioso */}
+                <div className='w-full h-4 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                  <div
+                    style={{ width: `${pol.porcentaje_ocupado}%` }}
+                    title={`Ocupado: ${formatearDecimal(pol.porcentaje_ocupado, 1)}%`}
+                    className='bg-light-primary h-full'
+                  />
+                  <div
+                    style={{ width: `${pol.porcentaje_en_transito}%` }}
+                    title={`En tránsito: ${formatearDecimal(pol.porcentaje_en_transito, 1)}%`}
+                    className='bg-light-secondary h-full'
+                  />
+                  <div
+                    style={{ width: `${pol.porcentaje_interrumpido}%` }}
+                    title={`Interrumpido: ${formatearDecimal(pol.porcentaje_interrumpido, 1)}%`}
+                    className='bg-warning h-full'
+                  />
+                </div>
+
+                <div className='grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm font-body text-body-sm'>
+                  <div>
+                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                      <span className='w-2.5 h-2.5 rounded-full bg-light-primary' />
+                      Ocupado
+                    </span>
+                    <strong className='block font-mono'>
+                      {formatearDecimal(pol.porcentaje_ocupado, 1)}%
+                    </strong>
+                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                      {formatHoursToHHMMSS(pol.tiempo_ocupado)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                      <span className='w-2.5 h-2.5 rounded-full bg-light-secondary' />
+                      En tránsito
+                    </span>
+                    <strong className='block font-mono'>
+                      {formatearDecimal(pol.porcentaje_en_transito, 1)}%
+                    </strong>
+                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                      {formatHoursToHHMMSS(pol.tiempo_en_transito)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                      <span className='w-2.5 h-2.5 rounded-full bg-warning' />
+                      Interrumpido
+                    </span>
+                    <strong className='block font-mono'>
+                      {formatearDecimal(pol.porcentaje_interrumpido, 1)}%
+                    </strong>
+                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                      {formatHoursToHHMMSS(pol.tiempo_interrumpido)}
+                    </span>
+                  </div>
+
+                  <div>
+                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                      <span className='w-2.5 h-2.5 rounded-full bg-light-outline-variant' />
+                      Ocioso
+                    </span>
+                    <strong className='block font-mono'>
+                      {formatearDecimal(pol.porcentaje_ocioso, 1)}%
+                    </strong>
+                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                      {formatHoursToHHMMSS(pol.tiempo_ocioso)}
+                    </span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Tarjetas por servicio */}
+      <section aria-labelledby='services-results-title'>
+        <h2
+          id='services-results-title'
+          className='font-title text-title-lg text-light-on-surface mb-gutter-md'
+        >
+          Métricas por Servicio ({listaServicios.length})
+        </h2>
+        <div className='grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg'>
+          {listaServicios.map((srv) => (
+            <ServiceResultsCard key={srv.id} servicio={srv} />
           ))}
         </div>
       </section>
-
-      {/* Sección 3: Análisis comparativo */}
-      {comparativasActivas.length > 0 && (
-        <section
-          aria-labelledby='comparative-heading'
-          className='flex flex-col gap-gutter-lg'
-        >
-          <div className='flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-md'>
-            <div>
-              <h2
-                id='comparative-heading'
-                className='font-headline text-headline-md text-light-on-surface'
-              >
-                Análisis comparativo
-              </h2>
-              <p className='font-body text-body-md text-light-on-surface-variant'>
-                Contraste directo entre el escenario personalizado y el servicio
-                de referencia.
-              </p>
-            </div>
-            <span className='font-label text-label-md text-light-secondary shrink-0'>
-              {comparativasActivas.length}{' '}
-              {comparativasActivas.length === 1
-                ? 'comparativa activa'
-                : 'comparativas activas'}
-            </span>
-          </div>
-
-          {comparativasActivas.map(([serviceKey, data]) => {
-            const baseKey = configuracion?.servicios_personalizados?.find(
-              (s) => s.key === serviceKey
-            )?.servicio_base;
-            const dataBase = baseKey ? metricas.servicios[baseKey] : null;
-            const diffs = metricas.analisis_comparativos?.[serviceKey];
-            if (!dataBase || !diffs) return null;
-
-            const colaMaxDiff = diffs.colas?.principal?.longitud_maxima;
-
-            return (
-              <article
-                key={serviceKey}
-                className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-xl'
-              >
-                <div className='grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-gutter-lg items-center'>
-                  <ComparisonScenarioBox
-                    titulo={formatNombre(serviceKey, configuracion)}
-                    badgeText='Personalizado'
-                    esPersonalizado
-                    data={data}
-                  />
-
-                  <div className='flex items-center justify-center'>
-                    <span className='inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-primary text-light-on-primary font-headline text-label-md shadow-sm'>
-                      VS
-                    </span>
-                  </div>
-
-                  <ComparisonScenarioBox
-                    titulo={formatNombre(baseKey, configuracion)}
-                    badgeText='Referencia'
-                    esPersonalizado={false}
-                    data={dataBase}
-                  />
-                </div>
-
-                <div className='bg-light-surface-container-low border border-light-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md'>
-                  <div className='flex items-center gap-gutter-sm'>
-                    <span
-                      className='material-symbols-outlined text-[18px] text-light-primary'
-                      aria-hidden='true'
-                    >
-                      monitoring
-                    </span>
-                    <h4 className='font-label text-label-lg text-light-on-surface'>
-                      Análisis de diferencias
-                    </h4>
-                  </div>
-
-                  <div className='grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-md'>
-                    <DifferencePill
-                      label='Clientes atendidos'
-                      value={diffs.clientes_atendidos}
-                      isDecreaseGood={false}
-                    />
-                    <DifferencePill
-                      label='No atendidos'
-                      value={diffs.clientes_no_atendidos}
-                      isDecreaseGood
-                    />
-                    <DifferencePill
-                      label='Espera promedio'
-                      value={diffs.tiempo_promedio_de_espera}
-                      isDecreaseGood
-                    />
-                    <DifferencePill
-                      label='Ocupación'
-                      value={diffs.porcentaje_de_ocupacion}
-                      isDecreaseGood={false}
-                    />
-                    {colaMaxDiff !== undefined && (
-                      <DifferencePill
-                        label='Cola máxima'
-                        value={colaMaxDiff}
-                        isDecreaseGood
-                      />
-                    )}
-                  </div>
-
-                  {diffs.colas?.con_prioridad && diffs.colas?.sin_prioridad && (
-                    <div className='grid grid-cols-1 lg:grid-cols-2 gap-gutter-md pt-gutter-sm border-t border-light-outline-variant/60'>
-                      {[
-                        {
-                          key: 'con_prioridad',
-                          titulo: 'Cola con prioridad',
-                          dataCola: diffs.colas.con_prioridad,
-                        },
-                        {
-                          key: 'sin_prioridad',
-                          titulo: 'Cola sin prioridad',
-                          dataCola: diffs.colas.sin_prioridad,
-                        },
-                      ].map((grupo) => (
-                        <div
-                          key={grupo.key}
-                          className='flex flex-col gap-gutter-sm'
-                        >
-                          <span className='font-label text-label-md text-light-on-surface'>
-                            {grupo.titulo}
-                          </span>
-                          <div className='grid grid-cols-2 gap-gutter-sm'>
-                            <DifferencePill
-                              label='Atendidos'
-                              value={grupo.dataCola.clientes_atendidos}
-                              isDecreaseGood={false}
-                            />
-                            <DifferencePill
-                              label='No atendidos'
-                              value={grupo.dataCola.clientes_no_atendidos}
-                              isDecreaseGood
-                            />
-                            <DifferencePill
-                              label='Espera promedio'
-                              value={grupo.dataCola.tiempo_promedio_de_espera}
-                              isDecreaseGood
-                            />
-                            <DifferencePill
-                              label='Cola máxima'
-                              value={grupo.dataCola.longitud_maxima}
-                              isDecreaseGood
-                            />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      )}
     </main>
   );
 }
