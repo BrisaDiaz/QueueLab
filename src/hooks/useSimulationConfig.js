@@ -412,14 +412,32 @@ export const useSimulationConfig = () => {
   }, []);
 
   // CRUD de Interrupciones Globales
-  const agregarInterrupcionGlobal = useCallback(() => {
-    setInterrupcionesGlobales((prev) => [
-      ...prev,
-      crearInterrupcionGlobalPorDefecto(simulacion.unidad_tiempo, {
-        nombre: `Corte general ${prev.length + 1}`,
-      }),
-    ]);
-  }, [simulacion.unidad_tiempo]);
+  const agregarInterrupcionGlobal = useCallback(
+    (customInt = null) => {
+      setInterrupcionesGlobales((prev) => [
+        ...prev,
+        normalizarInterrupcionGlobalEstado(
+          customInt ||
+            crearInterrupcionGlobalPorDefecto(simulacion.unidad_tiempo, {
+              nombre: `Corte general ${prev.length + 1}`,
+            }),
+          simulacion.unidad_tiempo
+        ),
+      ]);
+    },
+    [simulacion.unidad_tiempo]
+  );
+
+  const reemplazarInterrupcionesGlobales = useCallback(
+    (nuevas = []) => {
+      setInterrupcionesGlobales(
+        nuevas.map((g) =>
+          normalizarInterrupcionGlobalEstado(g, simulacion.unidad_tiempo)
+        )
+      );
+    },
+    [simulacion.unidad_tiempo]
+  );
 
   const actualizarInterrupcionGlobal = useCallback(
     (intActualizada) => {
@@ -478,6 +496,7 @@ export const useSimulationConfig = () => {
     actualizarPolivalente,
     eliminarPolivalente,
     agregarInterrupcionGlobal,
+    reemplazarInterrupcionesGlobales,
     actualizarInterrupcionGlobal,
     eliminarInterrupcionGlobal,
     prepararEnvio,

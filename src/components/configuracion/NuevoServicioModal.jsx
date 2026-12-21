@@ -1,503 +1,358 @@
 import { useEffect, useState } from 'react';
-import { obtenerClaveServicio } from '../../services/config';
+import { crearServiciosDemo, generarServicioKey } from '../../services/config';
+import { ICONOS_SERVICIOS_DISPONIBLES } from '../../utils/serviceUiConfig';
 import {
+  crearServicioPorDefecto,
+  generarId,
   normalizarServicioEstado,
   validarServicio,
 } from '../../utils/simulationConfigSchema';
 import ModalDialog from '../common/ModalDialog';
-import ServiceSubModules from './ServiceSubModules';
+import DistributionFieldGroup from './DistributionFieldGroup';
+import InterruptionListEditor from './InterruptionListEditor';
+import {
+  ColasSubModule,
+  DerivacionesSubModule,
+  ServidoresSubModule,
+  SolicitudesSubModule,
+} from './ServiceSubModules';
 
-const crearBorradorVacio = () =>
-  normalizarServicioEstado({
-    key: 'nuevo_servicio',
-    nombre: '',
-    es_inicial: false,
-    servicio_base: null,
-    tasa_de_atencion: '',
-    tasa_de_llegada: '',
-    cantidad_de_servidores: '',
-  });
+const TABS = [
+  { id: 'general', label: 'General y Llegadas', icon: 'tune' },
+  { id: 'colas', label: 'Colas', icon: 'queue' },
+  { id: 'solicitudes', label: 'Solicitudes', icon: 'category' },
+  { id: 'servidores', label: 'Servidores', icon: 'support_agent' },
+  { id: 'interrupciones', label: 'Interrupciones', icon: 'bolt' },
+  { id: 'derivaciones', label: 'Derivaciones', icon: 'alt_route' },
+];
 
 /**
- * Modal para crear un nuevo servicio personalizado, opcionalmente a partir
- * de un servicio de referencia existente.
+ * Modal unificado de creación y edición completa de un servicio.
+ * Mantiene borrador temporal hasta confirmar, valida reglas completas e
+ * implementa confirmación al guardar al cambiar a 'Sin llegadas directas'.
  */
 export default function NuevoServicioModal({
   isOpen,
-  serviciosExistentes,
-  onAgregar,
+  servicioEditando = null,
+  todosLosServicios = [],
+  servidoresPolivalentes = [],
+  unidadTiempo = 'horas',
+  onGuardar,
   onCerrar,
 }) {
-  const [borrador, setBorrador] = useState(crearBorradorVacio);
-  const [tabActiva, setTabActiva] = useState('periodic');
-  const [intentoEnvio, setIntentoEnvio] = useState(false);
+  const esEdicion = Boolean(servicioEditando);
+  const [tabActiva, setTabActiva] = useState('general');
+  const [draft, setDraft] = useState(() => crearServicioPorDefecto(unidadTiempo));
+  const [erroresGuardado, setErroresGuardado] = useState([]);
+  const [confirmandoSinLlegadas, setConfirmandoSinLlegadas] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      setBorrador(crearBorradorVacio());
-      setTabActiva('periodic');
-      setIntentoEnvio(false);
+    if (!isOpen) return;
+    setTabActiva('general');
+    setErroresGuardado([]);
+    setConfirmandoSinLlegadas(false);
+
+    if (servicioEditando) {
+      setDraft(structuredClone(servicioEditando));
+    } else {
+      setDraft(crearServicioPorDefecto(unidadTiempo));
     }
-  }, [isOpen]);
+  }, [isOpen, servicioEditando, unidadTiempo]);
 
-  const serviciosBase = serviciosExistentes.filter((s) => s.es_inicial);
-  const serviciosPersonalizados = serviciosExistentes.filter(
-    (s) => !s.es_inicial
-  );
+  const plantillasDemo = crearServiciosDemo(unidadTiempo);
 
-  const errores = validarServicio(borrador, serviciosExistentes, {
-    validarNombreUnico: true,
-  });
+  const aplicarPlantilla = (demoId) => {
+    const plantilla = plantillasDemo.find((d) => d.id === demoId);
+    if (!plantilla) return;
+    setDraft(
+      normalizarServicioEstado(
+        {
+          ...structuredClone(plantilla),
+          id: generarId('srv'),
+          nombre: `${plantilla.nombre} (Copia)`,
+          key: generarServicioKey(`${plantilla.nombre}_copia`),
+        },
+        unidadTiempo
+      )
+    );
+  };
 
-  const handleSeleccionarBase = (baseKey) => {
-    if (!baseKey) {
-      setBorrador((prev) => ({
-        ...crearBorradorVacio(),
-        nombre: prev.nombre,
-      }));
+  const finalizarGuardado = (servicioFinal) => {
+    onGuardar({
+      ...servicioFinal,
+      key: generarServicioKey(servicioFinal.nombre) || servicioFinal.id,
+    });
+  };
+
+  const handleIntentarGuardar = () => {
+    const resultadoVal = validarServicio(
+      draft,
+      todosLosServicios,
+      servidoresPolivalentes
+    );
+    if (resultadoVal.errores.length > 0) {
+      setErroresGuardado(resultadoVal.errores);
+      return;
+    }
+    setErroresGuardado([]);
+
+    // Regla §8 (Resolución final): confirmar limpieza de porcentajes previos de cola AL GUARDAR
+    const teniaLlegadasAntes =
+      servicioEditando &&
+      servicioEditando.llegadas?.distribucion !== 'ninguna';
+    const ahoraSinLlegadas = draft.llegadas?.distribucion === 'ninguna';
+    const tienePorcentajesPrevios = (draft.colas || []).some(
+      (c) => Number(c.porcentaje_clientes) > 0
+    );
+
+    if (teniaLlegadasAntes && ahoraSinLlegadas && tienePorcentajesPrevios) {
+      setConfirmandoSinLlegadas(true);
       return;
     }
 
-    const ref = serviciosExistentes.find((s) => s.key === baseKey);
-    if (!ref) return;
-
-    const clonado = normalizarServicioEstado({
-      ...ref,
-      key: 'nuevo_servicio',
-      nombre: borrador.nombre,
-      es_inicial: false,
-      servicio_base: baseKey,
-    });
-    setBorrador(clonado);
-
-    const esp = clonado.configuracion_especial;
-    if (esp.ausencia) setTabActiva('periodic');
-    else if (esp.prioridad) setTabActiva('priority');
-    else if (esp.subsiguiente) setTabActiva('subsequent');
+    finalizarGuardado(draft);
   };
-
-  const handleNumero = (campo, raw) => {
-    const val = raw === '' ? '' : Number(raw);
-    setBorrador((prev) => {
-      const actualizado = { ...prev, [campo]: val };
-      if (campo === 'cantidad_de_servidores') {
-        const maxServ = Math.max(1, Number(val) || 1);
-        const periodicos =
-          actualizado.configuracion_especial.servidores_periodicos;
-        if (periodicos.length > maxServ) {
-          actualizado.configuracion_especial = {
-            ...actualizado.configuracion_especial,
-            servidores_periodicos: periodicos.slice(0, maxServ),
-          };
-        }
-      }
-      return actualizado;
-    });
-  };
-
-  const actualizarEspecial = (updater) => {
-    setBorrador((prev) => ({
-      ...prev,
-      configuracion_especial: updater(prev.configuracion_especial),
-    }));
-  };
-
-  const handleToggleModulo = (modulo, tabKey, habilitado) => {
-    actualizarEspecial((esp) => ({ ...esp, [modulo]: habilitado }));
-    if (habilitado) {
-      setTabActiva(tabKey);
-    }
-  };
-
-  const handleAgregarPeriodico = () => {
-    const maxServ = Math.max(1, Number(borrador.cantidad_de_servidores) || 1);
-    actualizarEspecial((esp) => {
-      if (esp.servidores_periodicos.length >= maxServ) return esp;
-      const nextId =
-        esp.servidores_periodicos.reduce((m, s) => Math.max(m, s.id), 0) + 1;
-      return {
-        ...esp,
-        servidores_periodicos: [
-          ...esp.servidores_periodicos,
-          { id: nextId, duracion_de_ausencia: 12 / 60, intervalo_de_ausencia: 1 },
-        ],
-      };
-    });
-  };
-
-  const handleEliminarPeriodico = (id) => {
-    actualizarEspecial((esp) => {
-      if (esp.servidores_periodicos.length <= 1) return esp;
-      return {
-        ...esp,
-        servidores_periodicos: esp.servidores_periodicos.filter(
-          (sp) => sp.id !== id
-        ),
-      };
-    });
-  };
-
-  const handleActualizarPeriodico = (id, campo, valor) => {
-    actualizarEspecial((esp) => ({
-      ...esp,
-      servidores_periodicos: esp.servidores_periodicos.map((sp) =>
-        sp.id === id ? { ...sp, [campo]: valor } : sp
-      ),
-    }));
-  };
-
-  const handleAgregarSubsiguiente = () => {
-    actualizarEspecial((esp) => {
-      const nextId =
-        esp.servicios_subsiguientes.reduce((m, s) => Math.max(m, s.id), 0) + 1;
-      return {
-        ...esp,
-        servicios_subsiguientes: [
-          ...esp.servicios_subsiguientes,
-          { id: nextId, servicio: '', porcentaje: 20 },
-        ],
-      };
-    });
-  };
-
-  const handleEliminarSubsiguiente = (id) => {
-    actualizarEspecial((esp) => {
-      if (esp.servicios_subsiguientes.length <= 1) return esp;
-      return {
-        ...esp,
-        servicios_subsiguientes: esp.servicios_subsiguientes.filter(
-          (item) => item.id !== id
-        ),
-      };
-    });
-  };
-
-  const handleActualizarSubsiguiente = (id, campo, valor) => {
-    actualizarEspecial((esp) => ({
-      ...esp,
-      servicios_subsiguientes: esp.servicios_subsiguientes.map((item) =>
-        item.id === id ? { ...item, [campo]: valor } : item
-      ),
-    }));
-  };
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    setIntentoEnvio(true);
-    if (Object.keys(errores).length > 0) return;
-
-    const nombreTrim = borrador.nombre.trim();
-    const nombreFormateado =
-      nombreTrim.charAt(0).toUpperCase() + nombreTrim.slice(1);
-    const key = obtenerClaveServicio(nombreTrim);
-
-    onAgregar({
-      ...borrador,
-      key,
-      nombre: nombreFormateado,
-      es_inicial: false,
-      tasa_de_atencion: Number(borrador.tasa_de_atencion),
-      tasa_de_llegada: Number(borrador.tasa_de_llegada),
-      cantidad_de_servidores: Number(borrador.cantidad_de_servidores),
-    });
-    onCerrar();
-  };
-
-  const esp = borrador.configuracion_especial;
 
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onCerrar}
-      titleId='modal-new-service-title'
-      maxWidthClass='max-w-3xl'
+      titleId='service-modal-title'
+      maxWidthClass='max-w-4xl'
     >
       <header className='px-gutter-xl py-gutter-lg border-b border-light-outline-variant bg-light-surface-container-low/60 flex items-center justify-between gap-gutter-md'>
-        <div className='flex items-center gap-gutter-md'>
-          <div className='w-9 h-9 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0 shadow-sm'>
-            <span
-              className='material-symbols-outlined text-[20px]'
-              aria-hidden='true'
-            >
-              add_business
-            </span>
-          </div>
-          <div>
-            <h2
-              id='modal-new-service-title'
-              className='font-headline text-headline-md text-light-on-surface'
-            >
-              Nuevo Servicio
-            </h2>
-            <p className='font-body text-body-sm text-light-on-surface-variant'>
-              Configura un servicio personalizado para análisis comparativo.
-            </p>
-          </div>
+        <div>
+          <h2
+            id='service-modal-title'
+            className='font-title text-title-lg text-light-on-surface'
+          >
+            {esEdicion ? `Editar · ${servicioEditando.nombre}` : 'Agregar Servicio'}
+          </h2>
+          <p className='font-body text-body-sm text-light-on-surface-variant'>
+            Configura llegadas, colas, tipos de solicitud, servidores,
+            interrupciones y derivaciones
+          </p>
         </div>
 
         <button
           type='button'
           onClick={onCerrar}
-          aria-label='Cerrar diálogo'
-          className='inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface hover:border-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change'
+          aria-label='Cerrar modal'
+          className='inline-flex items-center justify-center w-8 h-8 rounded bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface hover:border-light-primary transition-colors'
         >
-          <span
-            className='material-symbols-outlined text-[18px]'
-            aria-hidden='true'
-          >
-            close
-          </span>
+          <span className='material-symbols-outlined text-[18px]'>close</span>
         </button>
       </header>
 
-      <form
-        id='nuevo-servicio-form'
-        onSubmit={handleSubmit}
-        className='p-gutter-xl flex flex-col gap-gutter-xl'
+      {/* Navegación por pestañas del modal */}
+      <nav
+        aria-label='Secciones del servicio'
+        className='px-gutter-xl pt-gutter-md border-b border-light-outline-variant bg-light-surface-container-lowest flex overflow-x-auto gap-1'
       >
-        <div className='grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-start'>
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface'>
-              Nombre del servicio <span className='text-light-error'>*</span>
-            </span>
-            <input
-              type='text'
-              value={borrador.nombre}
-              onChange={(e) =>
-                setBorrador((prev) => ({ ...prev, nombre: e.target.value }))
-              }
-              placeholder='Ej: Envío Express, Atención VIP, etc.'
-              className={`w-full rounded border-[1.5px] bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-state-change focus:ring-1 ${
-                intentoEnvio && errores.nombre
-                  ? 'border-light-error focus:border-light-error focus:ring-light-error'
-                  : 'border-light-outline-variant focus:border-light-primary focus:ring-light-primary'
+        {TABS.map((tab) => {
+          const activa = tabActiva === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type='button'
+              onClick={() => setTabActiva(tab.id)}
+              className={`inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm border-b-2 whitespace-nowrap font-label text-label-md transition-colors ${
+                activa
+                  ? 'border-light-primary text-light-primary'
+                  : 'border-transparent text-light-on-surface-variant hover:text-light-on-surface'
               }`}
-            />
-            {intentoEnvio && errores.nombre && (
-              <span className='font-body text-body-sm text-light-error'>
-                {errores.nombre}
-              </span>
-            )}
-          </label>
-
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface'>
-              Servicio de referencia{' '}
-              <span className='font-body font-normal text-light-on-surface-variant'>
-                (opcional)
-              </span>
-            </span>
-            <select
-              value={borrador.servicio_base || ''}
-              onChange={(e) => handleSeleccionarBase(e.target.value)}
-              className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary transition-colors duration-state-change'
             >
-              <option value=''>Crear desde cero</option>
-              <optgroup label='Servicios de referencia iniciales'>
-                {serviciosBase.map((s) => (
-                  <option
-                    key={s.key}
-                    value={s.key}
-                  >
-                    {s.nombre}
-                  </option>
-                ))}
-              </optgroup>
-              {serviciosPersonalizados.length > 0 && (
-                <optgroup label='Servicios personalizados creados'>
-                  {serviciosPersonalizados.map((s) => (
-                    <option
-                      key={s.key}
-                      value={s.key}
-                    >
-                      {s.nombre}
+              <span className='material-symbols-outlined text-[17px]'>
+                {tab.icon}
+              </span>
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Contenido de la pestaña activa */}
+      <div className='p-gutter-xl max-h-[65vh] overflow-y-auto flex flex-col gap-gutter-lg'>
+        {tabActiva === 'general' && (
+          <div className='flex flex-col gap-gutter-lg'>
+            {!esEdicion && (
+              <label className='flex flex-col gap-1'>
+                <span className='font-label text-label-sm text-light-on-surface-variant'>
+                  Opcional: cargar parámetros desde plantilla demo
+                </span>
+                <select
+                  defaultValue=''
+                  onChange={(e) => {
+                    if (e.target.value) aplicarPlantilla(e.target.value);
+                  }}
+                  className='max-w-md rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                >
+                  <option value=''>-- En blanco (servicio nuevo) --</option>
+                  {plantillasDemo.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.nombre}
                     </option>
                   ))}
-                </optgroup>
-              )}
-            </select>
-          </label>
-        </div>
+                </select>
+              </label>
+            )}
 
-        <div className='bg-light-surface-container-low border border-light-outline-variant rounded p-gutter-lg grid grid-cols-1 sm:grid-cols-3 gap-gutter-lg'>
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface'>
-              Tasa de atención <span className='text-light-error'>*</span>
-            </span>
-            <div className='relative flex items-center'>
-              <input
-                type='number'
-                min={0.1}
-                step='any'
-                placeholder='10'
-                value={borrador.tasa_de_atencion}
-                onChange={(e) =>
-                  handleNumero('tasa_de_atencion', e.target.value)
-                }
-                className={`w-full rounded border-[1.5px] bg-light-surface-container-lowest pl-gutter-md pr-12 py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-state-change focus:ring-1 ${
-                  intentoEnvio && errores.tasa_de_atencion
-                    ? 'border-light-error focus:border-light-error focus:ring-light-error'
-                    : 'border-light-outline-variant focus:border-light-primary focus:ring-light-primary'
-                }`}
-              />
-              <span className='font-body text-body-sm text-light-on-surface-variant absolute right-gutter-md pointer-events-none'>
-                cl/h
-              </span>
+            <div className='grid grid-cols-1 md:grid-cols-[1fr_200px] gap-gutter-md'>
+              <label className='flex flex-col gap-1'>
+                <span className='font-label text-label-md text-light-on-surface-variant'>
+                  Nombre del servicio
+                </span>
+                <input
+                  type='text'
+                  value={draft.nombre}
+                  placeholder='Ej. Envíos Internacionales'
+                  onChange={(e) =>
+                    setDraft({ ...draft, nombre: e.target.value })
+                  }
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                />
+              </label>
+
+              <label className='flex flex-col gap-1'>
+                <span className='font-label text-label-md text-light-on-surface-variant'>
+                  Icono representativo
+                </span>
+                <select
+                  value={draft.icon || 'local_post_office'}
+                  onChange={(e) => setDraft({ ...draft, icon: e.target.value })}
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-gutter-sm font-body text-body-md text-light-on-surface'
+                >
+                  {ICONOS_SERVICIOS_DISPONIBLES.map((ic) => (
+                    <option key={ic.id} value={ic.id}>
+                      {ic.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
-            {intentoEnvio && errores.tasa_de_atencion && (
-              <span className='font-body text-body-sm text-light-error'>
-                {errores.tasa_de_atencion}
-              </span>
-            )}
-          </label>
 
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface'>
-              Tasa de llegada <span className='text-light-error'>*</span>
-            </span>
-            <div className='relative flex items-center'>
-              <input
-                type='number'
-                min={0}
-                step='any'
-                placeholder='25'
-                value={borrador.tasa_de_llegada}
-                onChange={(e) =>
-                  handleNumero('tasa_de_llegada', e.target.value)
-                }
-                className={`w-full rounded border-[1.5px] bg-light-surface-container-lowest pl-gutter-md pr-12 py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-state-change focus:ring-1 ${
-                  intentoEnvio && errores.tasa_de_llegada
-                    ? 'border-light-error focus:border-light-error focus:ring-light-error'
-                    : 'border-light-outline-variant focus:border-light-primary focus:ring-light-primary'
-                }`}
+            <div className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md'>
+              <DistributionFieldGroup
+                permitirNinguna
+                mostrarTasaEquivalente
+                label='Distribución de tiempo entre llegadas de clientes'
+                value={draft.llegadas}
+                unidadTiempo={unidadTiempo}
+                onChange={(dist) => setDraft({ ...draft, llegadas: dist })}
               />
-              <span className='font-body text-body-sm text-light-on-surface-variant absolute right-gutter-md pointer-events-none'>
-                cl/h
-              </span>
             </div>
-            {intentoEnvio && errores.tasa_de_llegada && (
-              <span className='font-body text-body-sm text-light-error'>
-                {errores.tasa_de_llegada}
-              </span>
-            )}
-          </label>
-
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface'>
-              Cantidad de servidores <span className='text-light-error'>*</span>
-            </span>
-            <input
-              type='number'
-              min={1}
-              placeholder='2'
-              value={borrador.cantidad_de_servidores}
-              onChange={(e) =>
-                handleNumero('cantidad_de_servidores', e.target.value)
-              }
-              className={`w-full rounded border-[1.5px] bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface placeholder:text-light-on-surface-variant/60 transition-colors duration-state-change focus:ring-1 ${
-                intentoEnvio && errores.cantidad_de_servidores
-                  ? 'border-light-error focus:border-light-error focus:ring-light-error'
-                  : 'border-light-outline-variant focus:border-light-primary focus:ring-light-primary'
-              }`}
-            />
-            {intentoEnvio && errores.cantidad_de_servidores && (
-              <span className='font-body text-body-sm text-light-error'>
-                {errores.cantidad_de_servidores}
-              </span>
-            )}
-          </label>
-        </div>
-
-        <div className='flex flex-col gap-gutter-md'>
-          <div className='flex flex-wrap items-center gap-gutter-lg border-t border-light-surface-container-high pt-gutter-lg'>
-            <label className='inline-flex items-center gap-gutter-sm cursor-pointer'>
-              <input
-                type='checkbox'
-                checked={esp.ausencia}
-                onChange={(e) =>
-                  handleToggleModulo('ausencia', 'periodic', e.target.checked)
-                }
-                className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
-              />
-              <span className='font-label text-label-md text-light-on-surface'>
-                Habilitar ausencias programadas
-              </span>
-            </label>
-
-            <label className='inline-flex items-center gap-gutter-sm cursor-pointer'>
-              <input
-                type='checkbox'
-                checked={esp.prioridad}
-                onChange={(e) =>
-                  handleToggleModulo('prioridad', 'priority', e.target.checked)
-                }
-                className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
-              />
-              <span className='font-label text-label-md text-light-on-surface'>
-                Habilitar prioridad
-              </span>
-            </label>
-
-            <label className='inline-flex items-center gap-gutter-sm cursor-pointer'>
-              <input
-                type='checkbox'
-                checked={esp.subsiguiente}
-                onChange={(e) =>
-                  handleToggleModulo(
-                    'subsiguiente',
-                    'subsequent',
-                    e.target.checked
-                  )
-                }
-                className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
-              />
-              <span className='font-label text-label-md text-light-on-surface'>
-                Configurar servicios subsiguientes
-              </span>
-            </label>
           </div>
+        )}
 
-          <ServiceSubModules
-            servicio={borrador}
-            serviciosDisponibles={serviciosExistentes}
-            tabActiva={tabActiva}
-            onCambiarTab={setTabActiva}
-            erroresServicio={errores}
-            mostrarErrores={intentoEnvio}
-            onAgregarServidorPeriodico={handleAgregarPeriodico}
-            onEliminarServidorPeriodico={handleEliminarPeriodico}
-            onActualizarServidorPeriodico={handleActualizarPeriodico}
-            onActualizarPrioridad={(campo, val) =>
-              actualizarEspecial((prevEsp) => ({ ...prevEsp, [campo]: val }))
-            }
-            onAgregarServicioSubsiguiente={handleAgregarSubsiguiente}
-            onEliminarServicioSubsiguiente={handleEliminarSubsiguiente}
-            onActualizarServicioSubsiguiente={handleActualizarSubsiguiente}
+        {tabActiva === 'colas' && (
+          <ColasSubModule
+            draft={draft}
+            unidadTiempo={unidadTiempo}
+            onChangeDraft={setDraft}
           />
-        </div>
-      </form>
+        )}
+
+        {tabActiva === 'solicitudes' && (
+          <SolicitudesSubModule draft={draft} onChangeDraft={setDraft} />
+        )}
+
+        {tabActiva === 'servidores' && (
+          <ServidoresSubModule
+            draft={draft}
+            servidoresPolivalentes={servidoresPolivalentes}
+            unidadTiempo={unidadTiempo}
+            onChangeDraft={setDraft}
+          />
+        )}
+
+        {tabActiva === 'interrupciones' && (
+          <InterruptionListEditor
+            interrupciones={draft.interrupciones || []}
+            onChange={(ints) => setDraft({ ...draft, interrupciones: ints })}
+            modo='local'
+            unidadTiempo={unidadTiempo}
+            servicioActual={draft}
+            todosLosServicios={todosLosServicios.map((s) =>
+              s.id === draft.id ? draft : s
+            )}
+            servidoresPolivalentes={servidoresPolivalentes}
+          />
+        )}
+
+        {tabActiva === 'derivaciones' && (
+          <DerivacionesSubModule
+            draft={draft}
+            todosLosServicios={todosLosServicios}
+            onChangeDraft={setDraft}
+          />
+        )}
+
+        {erroresGuardado.length > 0 && (
+          <div
+            role='alert'
+            className='rounded bg-light-error-container text-light-on-error-container px-gutter-md py-gutter-sm flex flex-col gap-1'
+          >
+            <span className='font-label text-label-md'>
+              Revisa los siguientes puntos antes de guardar:
+            </span>
+            {erroresGuardado.map((err, i) => (
+              <span key={i} className='font-body text-body-sm'>
+                • {err}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {confirmandoSinLlegadas && (
+          <div className='rounded border border-warning-container bg-warning-container text-on-warning-container p-gutter-md flex flex-col gap-gutter-sm'>
+            <p className='font-body text-body-md'>
+              Has cambiado este servicio a <strong>Sin llegadas directas</strong>.
+              ¿Deseas limpiar a 0% los porcentajes previos configurados en sus
+              colas?
+            </p>
+            <div className='flex flex-wrap gap-gutter-sm justify-end'>
+              <button
+                type='button'
+                onClick={() =>
+                  finalizarGuardado({
+                    ...draft,
+                    colas: draft.colas.map((c) => ({
+                      ...c,
+                      porcentaje_clientes: 0,
+                    })),
+                  })
+                }
+                className='px-gutter-md py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-md'
+              >
+                Limpiar porcentajes a 0% y guardar
+              </button>
+              <button
+                type='button'
+                onClick={() => finalizarGuardado(draft)}
+                className='px-gutter-md py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md'
+              >
+                Conservar porcentajes y guardar
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <footer className='px-gutter-xl py-gutter-lg border-t border-light-outline-variant bg-light-surface-container-low/60 flex items-center justify-end gap-gutter-md'>
         <button
           type='button'
           onClick={onCerrar}
-          className='inline-flex items-center justify-center px-gutter-lg py-gutter-sm rounded bg-light-surface-container-lowest text-light-primary border-[1.5px] border-light-outline-variant hover:border-light-primary hover:bg-light-primary-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change'
+          className='px-gutter-lg py-gutter-sm rounded bg-light-surface-container-lowest text-light-primary border-[1.5px] border-light-outline-variant hover:border-light-primary font-label text-label-lg'
         >
-          <span className='font-label text-label-lg'>Cancelar</span>
+          Cancelar
         </button>
-
         <button
-          type='submit'
-          form='nuevo-servicio-form'
-          className='inline-flex items-center justify-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded bg-light-primary text-light-on-primary border border-light-primary shadow-sm hover:bg-light-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 active:translate-y-px transition-colors duration-state-change'
+          type='button'
+          onClick={handleIntentarGuardar}
+          className='inline-flex items-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded bg-light-primary text-light-on-primary border border-light-primary shadow-sm hover:bg-light-primary-container font-label text-label-lg'
         >
-          <span
-            className='material-symbols-outlined text-[18px]'
-            aria-hidden='true'
-          >
-            add
-          </span>
-          <span className='font-label text-label-lg'>Agregar Servicio</span>
+          <span className='material-symbols-outlined text-[18px]'>check</span>
+          <span>{esEdicion ? 'Guardar cambios' : 'Crear servicio'}</span>
         </button>
       </footer>
     </ModalDialog>
