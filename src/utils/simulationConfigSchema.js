@@ -227,20 +227,27 @@ export const crearInterrupcionGlobalPorDefecto = (
 });
 
 /** Normaliza los parámetros globales de simulación. */
-export const normalizarSimulacionEstado = (simulacion = {}) => ({
-  ...SIMULACION_POR_DEFECTO,
-  ...simulacion,
-  unidad_tiempo: simulacion.unidad_tiempo === 'minutos' ? 'minutos' : 'horas',
-  capacidad_global_sistema: {
-    habilitada: Boolean(simulacion.capacidad_global_sistema?.habilitada),
-    capacidad:
-      simulacion.capacidad_global_sistema?.capacidad === '' ||
-      simulacion.capacidad_global_sistema?.capacidad === null ||
-      simulacion.capacidad_global_sistema?.capacidad === undefined
-        ? 100
-        : Number(simulacion.capacidad_global_sistema.capacidad),
-  },
-});
+export const normalizarSimulacionEstado = (simulacion = {}) => {
+  const capVal = simulacion.capacidad_global_sistema?.capacidad;
+  const capHabilitada =
+    simulacion.capacidad_global_sistema?.habilitada ??
+    (capVal !== '' && capVal !== null && capVal !== undefined);
+
+  return {
+    ...SIMULACION_POR_DEFECTO,
+    ...simulacion,
+    tipo_simulacion:
+      simulacion.tipo_simulacion === 'tiempo' ? 'tiempo' : 'filas',
+    unidad_tiempo: simulacion.unidad_tiempo === 'minutos' ? 'minutos' : 'horas',
+    capacidad_global_sistema: {
+      habilitada: Boolean(capHabilitada),
+      capacidad:
+        capVal === '' || capVal === null || capVal === undefined
+          ? ''
+          : Number(capVal),
+    },
+  };
+};
 
 const normalizarInterrupcionEstado = (interrupcion = {}, unidadTiempo = 'horas') => {
   const durProb = Array.isArray(interrupcion.duracion_probabilidades)
@@ -876,28 +883,48 @@ const validarListaInterrupcion = (interrupcion, prefijo, errores) => {
 /** Valida los parámetros globales de simulación. */
 export const validarSimulacion = (simulacion = {}) => {
   const errores = [];
+  const esPorTiempo = simulacion.tipo_simulacion === 'tiempo';
   const cantFilas = parseInt(simulacion.cantidad_de_filas, 10);
   const filasMostrar = parseInt(simulacion.filas_a_mostrar, 10);
   const filaDesde = parseInt(simulacion.fila_desde, 10);
 
-  if (Number.isNaN(cantFilas) || cantFilas <= 0) {
-    errores.push('La cantidad de filas debe ser mayor a 0.');
+  if (esPorTiempo) {
+    const tiempoSim = Number(simulacion.tiempo_simulacion);
+    const horaDesde = Number(simulacion.hora_desde ?? 0);
+    if (!Number.isFinite(tiempoSim) || tiempoSim <= 0) {
+      errores.push('El tiempo total a simular debe ser mayor a 0.');
+    }
+    if (!Number.isFinite(horaDesde) || horaDesde < 0) {
+      errores.push('La hora inicial debe ser mayor o igual a 0.');
+    }
+  } else {
+    if (Number.isNaN(cantFilas) || cantFilas <= 0) {
+      errores.push('La cantidad de filas debe ser mayor a 0.');
+    }
+    if (Number.isNaN(filaDesde) || filaDesde < 0) {
+      errores.push('La fila inicial debe ser mayor o igual a 0.');
+    }
+    if (
+      !Number.isNaN(cantFilas) &&
+      !Number.isNaN(filaDesde) &&
+      filaDesde > cantFilas
+    ) {
+      errores.push(
+        'La fila inicial no puede superar la cantidad total de filas.'
+      );
+    }
   }
-  if (Number.isNaN(filaDesde) || filaDesde <= 0) {
-    errores.push('La fila inicial debe ser mayor o igual a 1.');
-  }
+
   if (Number.isNaN(filasMostrar) || filasMostrar <= 0) {
     errores.push('La cantidad de filas a mostrar debe ser mayor a 0.');
   }
+
+  const capRaw = simulacion.capacidad_global_sistema?.capacidad;
   if (
-    !Number.isNaN(cantFilas) &&
-    !Number.isNaN(filaDesde) &&
-    filaDesde > cantFilas
+    simulacion.capacidad_global_sistema?.habilitada ||
+    (capRaw !== '' && capRaw !== null && capRaw !== undefined)
   ) {
-    errores.push('La fila inicial no puede superar la cantidad total de filas.');
-  }
-  if (simulacion.capacidad_global_sistema?.habilitada) {
-    const cap = parseInt(simulacion.capacidad_global_sistema.capacidad, 10);
+    const cap = parseInt(capRaw, 10);
     if (Number.isNaN(cap) || cap <= 0) {
       errores.push('La capacidad global del sistema debe ser un entero > 0.');
     }
@@ -1410,20 +1437,27 @@ export const serializarConfigParaSimulacion = (
     })),
   }));
 
+  const capRaw = simNorm.capacidad_global_sistema?.capacidad;
+  const tieneCap =
+    simNorm.capacidad_global_sistema?.habilitada &&
+    capRaw !== '' &&
+    capRaw !== null &&
+    capRaw !== undefined;
+
   return {
     simulacion: {
       ...simNorm,
       cantidad_de_filas: parseInt(simNorm.cantidad_de_filas, 10) || 10000,
       filas_a_mostrar: parseInt(simNorm.filas_a_mostrar, 10) || 300,
-      fila_desde: parseInt(simNorm.fila_desde, 10) || 1,
-      tipo_simulacion: 'fila',
+      fila_desde: Math.max(0, parseInt(simNorm.fila_desde, 10) || 1),
+      tiempo_simulacion: Number(simNorm.tiempo_simulacion) || 12,
+      hora_desde: Math.max(0, Number(simNorm.hora_desde) || 0),
+      tipo_simulacion:
+        simNorm.tipo_simulacion === 'tiempo' ? 'tiempo' : 'filas',
       unidad_tiempo_ui: simNorm.unidad_tiempo,
       unidad_tiempo: 'horas',
-      capacidad_global_sistema: simNorm.capacidad_global_sistema?.habilitada
-        ? Math.max(
-            1,
-            parseInt(simNorm.capacidad_global_sistema.capacidad, 10) || 1
-          )
+      capacidad_global_sistema: tieneCap
+        ? Math.max(1, parseInt(capRaw, 10) || 1)
         : Infinity,
     },
     servicios: serviciosListos,

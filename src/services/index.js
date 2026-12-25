@@ -46,6 +46,8 @@ const construirMundoSimulacion = (config) => {
       disconformes: 0,
       longitudMaxima: 0,
       esperaAcumulada: 0,
+      esperaMinima: Infinity,
+      esperaMaxima: 0,
     }));
 
     const colasPorId = {};
@@ -208,6 +210,7 @@ const construirMundoSimulacion = (config) => {
       tiempoOcioso: 0,
       tiempoEnTransito: 0,
       tiempoInterrumpido: 0,
+      tiempoPorServicio: {},
       clientesAtendidos: 0,
       trasladosRealizados: 0,
       instanteInterrupcionPermanente: null,
@@ -249,8 +252,13 @@ const acumularTiemposMundo = (mundo, nuevoReloj, relojAnterior) => {
   });
 
   mundo.polivalentesRuntime.forEach((pol) => {
-    if (pol.estado === 'ocupado') pol.tiempoOcupado += dt;
-    else if (pol.estado === 'en_transito') pol.tiempoEnTransito += dt;
+    if (pol.estado === 'ocupado') {
+      pol.tiempoOcupado += dt;
+      if (pol.servicioActualId) {
+        pol.tiempoPorServicio[pol.servicioActualId] =
+          (pol.tiempoPorServicio[pol.servicioActualId] || 0) + dt;
+      }
+    } else if (pol.estado === 'en_transito') pol.tiempoEnTransito += dt;
     else if (pol.estado === 'ausente') pol.tiempoInterrumpido += dt;
     else pol.tiempoOcioso += dt;
   });
@@ -283,8 +291,13 @@ const iniciarAtencionEnRecurso = (
   cancelarTimersDeCliente(cliente);
 
   if (cliente.esperoEnCola && tiempoRemanente === null) {
-    cola.esperaAcumulada += Math.max(0, reloj - cliente.horaIngresoCola);
+    const espera = Math.max(0, reloj - cliente.horaIngresoCola);
+    cola.esperaAcumulada += espera;
+    if (espera < cola.esperaMinima) cola.esperaMinima = espera;
+    if (espera > cola.esperaMaxima) cola.esperaMaxima = espera;
     cliente.esperoEnCola = false;
+  } else if (!cliente.esperoEnCola && tiempoRemanente === null) {
+    cola.esperaMinima = 0;
   }
 
   let duracion = tiempoRemanente;
@@ -1252,11 +1265,17 @@ export const gestorSimulacion = (config) => {
   const mundo = construirMundoSimulacion(config);
   const cabeceras = generarPlantillaCabeceras(config);
 
+  const simularPorTiempo = config.simulacion?.tipo_simulacion === 'tiempo';
+  const horasASimular = Number(config.simulacion?.tiempo_simulacion) || 12;
+  const horaInicioDisplay = Math.max(
+    0,
+    Number(config.simulacion?.hora_desde) || 0
+  );
   const cantidadDeFilasObjetivo =
     parseInt(config.simulacion?.cantidad_de_filas, 10) || 10000;
   const filaInicioDisplay = Math.max(
-    1,
-    parseInt(config.simulacion?.fila_desde, 10) || 1
+    0,
+    parseInt(config.simulacion?.fila_desde, 10) || 0
   );
   const filasAMostrarCount = Math.max(
     1,
@@ -1324,7 +1343,10 @@ export const gestorSimulacion = (config) => {
   let indiceFila = 0;
 
   // Fila inicial t = 0
-  if (filaInicioDisplay === 1 && filasParaDisplay.length < filasAMostrarCount) {
+  const entraInicial = simularPorTiempo
+    ? horaInicioDisplay <= 0
+    : filaInicioDisplay <= 1;
+  if (entraInicial && filasParaDisplay.length < filasAMostrarCount) {
     filasParaDisplay.push(
       capturarInstantaneaFila({
         indiceFila: 0,
@@ -1341,12 +1363,15 @@ export const gestorSimulacion = (config) => {
   let ultimaInstantanea = filasParaDisplay[0] || null;
   indiceFila = 1;
 
-  while (
-    indiceFila <= cantidadDeFilasObjetivo &&
-    indiceFila <= SAFEGUARD_MAX_ITERATIONS
-  ) {
+  while (indiceFila <= SAFEGUARD_MAX_ITERATIONS) {
+    if (!simularPorTiempo && indiceFila > cantidadDeFilasObjetivo) break;
     const ev = extraerProximoEvento(mundo.agenda);
     if (!ev) break;
+    if (simularPorTiempo && ev.hora > horasASimular) {
+      acumularTiemposMundo(mundo, horasASimular, relojActual);
+      relojActual = horasASimular;
+      break;
+    }
 
     acumularTiemposMundo(mundo, ev.hora, relojActual);
     relojActual = ev.hora;
@@ -1439,10 +1464,10 @@ export const gestorSimulacion = (config) => {
             srv.disconformes = Math.max(0, srv.disconformes - 1);
           }
           cancelarTimersDeCliente(cliente);
-          cola.esperaAcumulada += Math.max(
-            0,
-            relojActual - cliente.horaIngresoCola
-          );
+          const espAb = Math.max(0, relojActual - cliente.horaIngresoCola);
+          cola.esperaAcumulada += espAb;
+          if (espAb < cola.esperaMinima) cola.esperaMinima = espAb;
+          if (espAb > cola.esperaMaxima) cola.esperaMaxima = espAb;
           cola.abandonos += 1;
           srv.abandonos += 1;
           mundo.clientesEnSistema = Math.max(0, mundo.clientesEnSistema - 1);
@@ -1464,10 +1489,11 @@ export const gestorSimulacion = (config) => {
       derivacionActualPorServicio: mundo.derivacionActualPorServicio,
     });
 
-    if (
-      indiceFila >= filaInicioDisplay &&
-      filasParaDisplay.length < filasAMostrarCount
-    ) {
+    const cumpleRangoDisplay = simularPorTiempo
+      ? relojActual >= horaInicioDisplay
+      : indiceFila >= filaInicioDisplay;
+
+    if (cumpleRangoDisplay && filasParaDisplay.length < filasAMostrarCount) {
       filasParaDisplay.push(ultimaInstantanea);
     }
 
