@@ -535,6 +535,16 @@ const actualizarMaximo = (maximos, clave, valor, servicio) => {
   }
 };
 
+const actualizarMinimo = (minimos, clave, valor, servicio) => {
+  if (valor < minimos[clave].valor) {
+    minimos[clave] = {
+      valor,
+      servicioId: servicio.id,
+      servicioNombre: servicio.nombre,
+    };
+  }
+};
+
 /**
  * Consolida todas las métricas finales por servicio, cola, servidor,
  * tipo de solicitud y servidor polivalente.
@@ -557,7 +567,17 @@ export const generarMetricasFinales = ({
     valores_maximos: {
       tiempo_de_espera: { valor: 0, servicioId: null, servicioNombre: null },
       clientes_atendidos: { valor: 0, servicioId: null, servicioNombre: null },
-      abandonos_y_rechazos: {
+      clientes_no_atendidos: {
+        valor: 0,
+        servicioId: null,
+        servicioNombre: null,
+      },
+      abandonos: {
+        valor: 0,
+        servicioId: null,
+        servicioNombre: null,
+      },
+      rechazos: {
         valor: 0,
         servicioId: null,
         servicioNombre: null,
@@ -570,6 +590,13 @@ export const generarMetricasFinales = ({
       maxima_cola: { valor: 0, servicioId: null, servicioNombre: null },
       clientes_disconformes: {
         valor: 0,
+        servicioId: null,
+        servicioNombre: null,
+      },
+    },
+    valores_minimos: {
+      porcentaje_de_ocupacion: {
+        valor: Infinity,
         servicioId: null,
         servicioNombre: null,
       },
@@ -671,6 +698,8 @@ export const generarMetricasFinales = ({
       })
     );
 
+    console.log(srv.colasOriginales);
+
     const resumenServicio = {
       id: srv.id,
       nombre: srv.nombre,
@@ -708,17 +737,29 @@ export const generarMetricasFinales = ({
       srv.atendidos,
       srv
     );
-    actualizarMaximo(
-      metricas.valores_maximos,
-      'abandonos_y_rechazos',
-      srv.abandonos + totalRechazadosSrv,
-      srv
-    );
+     actualizarMaximo(
+       metricas.valores_maximos,
+       'abandonos',
+       srv.abandonos,
+       srv,
+     );
+     actualizarMaximo(
+       metricas.valores_maximos,
+       'rechazos',
+       totalRechazadosSrv,
+       srv,
+     );
     actualizarMaximo(
       metricas.valores_maximos,
       'porcentaje_de_ocupacion',
       ocupacionPromedioSrv,
       srv
+    );
+    actualizarMinimo(
+      metricas.valores_minimos,
+      'porcentaje_de_ocupacion',
+      ocupacionPromedioSrv,
+      srv,
     );
     actualizarMaximo(
       metricas.valores_maximos,

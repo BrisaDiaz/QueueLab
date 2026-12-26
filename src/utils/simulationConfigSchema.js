@@ -148,7 +148,7 @@ export const crearServicioPorDefecto = (
     id,
     key: overrides.key || generarServicioKey(nombre) || id,
     nombre,
-    icon: overrides.icon || 'local_post_office',
+    icon: overrides.icon || 'storefront',
     llegadas: crearDistribucionPorDefecto('exponencial', 0.1, unidadTiempo),
     prioridad_preemptiva: false,
     colas: [crearColaPorDefecto(0, unidadTiempo)],
@@ -160,7 +160,7 @@ export const crearServicioPorDefecto = (
       distribucion_atencion: crearDistribucionPorDefecto(
         'exponencial',
         0.1,
-        unidadTiempo
+        unidadTiempo,
       ),
       heterogeneos: [],
     },
@@ -429,7 +429,7 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
     id,
     key: servicio.key || generarServicioKey(nombre) || id,
     nombre,
-    icon: servicio.icon || 'local_post_office',
+    icon: servicio.icon || 'storefront',
     llegadas: normalizarDistribucion(servicio.llegadas, 0.1),
     prioridad_preemptiva: Boolean(servicio.prioridad_preemptiva),
     colas,
@@ -443,7 +443,7 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
           : Math.max(1, parseInt(srvObj.cantidad ?? 1, 10) || 1),
       distribucion_atencion: normalizarDistribucion(
         srvObj.distribucion_atencion,
-        0.1
+        0.1,
       ),
       heterogeneos,
     },

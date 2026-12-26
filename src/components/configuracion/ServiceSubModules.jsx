@@ -14,7 +14,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
   const colas = draft.colas || [];
   const sumaPct = colas.reduce(
     (acc, c) => acc + (Number(c.porcentaje_clientes) || 0),
-    0
+    0,
   );
 
   const actualizarCola = (colaId, patch) => {
@@ -27,7 +27,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
   return (
     <div className='flex flex-col gap-gutter-md'>
       <div className='flex flex-wrap items-center justify-between gap-gutter-sm'>
-        <div className='flex items-center gap-gutter-sm'>
+        <div className='flex items-center gap-gutter-sm flex-wrap'>
           <span className='font-label text-label-lg text-light-on-surface'>
             Colas del servicio ({colas.length})
           </span>
@@ -57,7 +57,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
               ],
             })
           }
-          className='inline-flex items-center gap-1 px-gutter-md py-1.5 rounded border border-light-primary/40 bg-light-primary-tint/50 text-light-primary hover:bg-light-primary-tint font-label text-label-md'
+          className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
         >
           <span className='material-symbols-outlined text-[16px]'>add</span>
           <span>Agregar cola</span>
@@ -79,13 +79,13 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
           />
           <div>
             <span className='font-label text-label-md text-light-on-surface block'>
-              Prioridad preemptiva (On-hold)
+              Prioridad preemptiva
             </span>
-            <span className='font-body text-body-sm text-light-on-surface-variant'>
+            <p className='font-body text-body-sm leading-snug text-light-on-surface-variant mt-0.5'>
               Si un cliente llega a una cola de mayor prioridad y todos los
               servidores están ocupados con menor prioridad, pausa al cliente en
               curso guardando su tiempo remanente.
-            </span>
+            </p>
           </div>
         </label>
       )}
@@ -115,7 +115,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
                   onChange={(e) =>
                     actualizarCola(cola.id, { nombre: e.target.value })
                   }
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                 />
               </label>
 
@@ -133,7 +133,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
                         e.target.value === '' ? 1 : Number(e.target.value),
                     })
                   }
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm text-light-on-surface'
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                 />
               </label>
 
@@ -146,7 +146,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
                   onChange={(e) =>
                     actualizarCola(cola.id, { disciplina: e.target.value })
                   }
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                 >
                   <option value='FIFO'>FIFO</option>
                   <option value='LIFO'>LIFO</option>
@@ -172,7 +172,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
                           e.target.value === '' ? '' : Number(e.target.value),
                       })
                     }
-                    className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-6 py-1.5 font-mono text-mono-sm text-light-on-surface disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant'
+                    className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-6 py-1.5 font-mono text-mono-sm text-light-on-surface disabled:bg-light-surface-container-high disabled:text-light-on-surface-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                   />
                   <span className='font-body text-body-sm text-light-outline absolute right-2'>
                     %
@@ -190,7 +190,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
                   })
                 }
                 aria-label={`Eliminar cola ${idx + 1}`}
-                className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
+                className='h-8 w-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
               >
                 <span className='material-symbols-outlined text-[18px]'>
                   delete
@@ -300,36 +300,13 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
 
   return (
     <div className='flex flex-col gap-gutter-md'>
-      <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-lg text-light-on-surface'>
-        <input
-          type='checkbox'
-          checked={Boolean(draft.tipos_solicitud_habilitado)}
-          onChange={(e) => {
-            const habilitado = e.target.checked;
-            const lista =
-              habilitado && sols.length === 0
-                ? [crearTipoSolicitudPorDefecto(0)]
-                : sols;
-            onChangeDraft({
-              ...draft,
-              tipos_solicitud_habilitado: habilitado,
-              tipos_solicitud: lista,
-            });
-          }}
-          className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
-        />
-        <span>Diferenciar tipos de solicitud (porcentaje independiente de la cola)</span>
-      </label>
+      <div className='flex items-center justify-between flex-wrap gap-gutter-sm'>
+        <div className='flex flex-row gap-gutter-sm items-center flex-wrap'>
+          <span className='inline-flex items-center gap-2 cursor-pointer font-label text-label-lg text-light-on-surface'>
+            Tipos de solicitud ({draft.tipos_solicitud.length})
+          </span>
 
-      {!draft.tipos_solicitud_habilitado ? (
-        <p className='font-body text-body-sm text-light-on-surface-variant italic'>
-          Todos los clientes se consideran de solicitud única estándar. Activa
-          esta opción para modelar trámites con distinta complejidad o restricción
-          por servidor.
-        </p>
-      ) : (
-        <>
-          <div className='flex items-center justify-between'>
+          {draft.tipos_solicitud.length > 0 && (
             <span
               className={`px-2 py-0.5 rounded-full font-mono text-label-sm ${
                 Math.abs(suma - 100) <= 0.05
@@ -337,26 +314,36 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
                   : 'bg-light-error-container text-light-on-error-container'
               }`}
             >
-              Suma de porcentajes: {Math.round(suma * 100) / 100}%
+              Total: {Math.round(suma * 100) / 100}%
             </span>
-            <button
-              type='button'
-              onClick={() =>
-                onChangeDraft({
-                  ...draft,
-                  tipos_solicitud: [
-                    ...sols,
-                    crearTipoSolicitudPorDefecto(sols.length),
-                  ],
-                })
-              }
-              className='inline-flex items-center gap-1 px-gutter-md py-1.5 rounded border border-light-primary/40 bg-light-primary-tint/50 text-light-primary font-label text-label-md'
-            >
-              <span className='material-symbols-outlined text-[16px]'>add</span>
-              <span>Agregar solicitud</span>
-            </button>
-          </div>
+          )}
+        </div>
+        <button
+          type='button'
+          onClick={() =>
+            onChangeDraft({
+              ...draft,
+              tipos_solicitud: [
+                ...sols,
+                crearTipoSolicitudPorDefecto(sols.length),
+              ],
+            })
+          }
+          className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
+        >
+          <span className='material-symbols-outlined text-[16px]'>add</span>
+          <span>Agregar solicitud</span>
+        </button>
+      </div>
 
+      {!draft.tipos_solicitud.length > 0 ? (
+        <p className='font-body text-body-sm text-light-on-surface-variant italic'>
+          Todos los clientes se consideran de solicitud única estándar. Activa
+          esta opción para modelar trámites con distinta complejidad o
+          restricción por servidor.
+        </p>
+      ) : (
+        <>
           <div className='flex flex-col gap-gutter-sm'>
             {sols.map((sol, idx) => (
               <div
@@ -371,11 +358,11 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
                     onChangeDraft({
                       ...draft,
                       tipos_solicitud: sols.map((x) =>
-                        x.id === sol.id ? { ...x, nombre: e.target.value } : x
+                        x.id === sol.id ? { ...x, nombre: e.target.value } : x,
                       ),
                     })
                   }
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                 />
                 <div className='relative flex items-center'>
                   <input
@@ -396,11 +383,11 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
                                     ? ''
                                     : Number(e.target.value),
                               }
-                            : x
+                            : x,
                         ),
                       })
                     }
-                    className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-6 py-1.5 font-mono text-mono-sm text-light-on-surface'
+                    className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-6 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                   />
                   <span className='font-body text-body-sm text-light-outline absolute right-2'>
                     %
@@ -408,14 +395,13 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
                 </div>
                 <button
                   type='button'
-                  disabled={sols.length <= 1}
                   onClick={() =>
                     onChangeDraft({
                       ...draft,
                       tipos_solicitud: sols.filter((x) => x.id !== sol.id),
                     })
                   }
-                  className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
+                  className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
                 >
                   <span className='material-symbols-outlined text-[18px]'>
                     delete
@@ -452,7 +438,7 @@ export function ServidoresSubModule({
       const generados = Array.from({ length: cantidad }, (_, i) =>
         crearServidorIndividualPorDefecto(i, unidadTiempo, solIds, colaIds, {
           distribucion_atencion: srv.distribucion_atencion,
-        })
+        }),
       );
       onChangeDraft({
         ...draft,
@@ -482,7 +468,7 @@ export function ServidoresSubModule({
   const polivalentesCubriendo = servidoresPolivalentes.filter(
     (p) =>
       p.activo !== false &&
-      (p.asignaciones || []).some((a) => a.servicio_id === draft.id)
+      (p.asignaciones || []).some((a) => a.servicio_id === draft.id),
   );
 
   return (
@@ -493,7 +479,7 @@ export function ServidoresSubModule({
           onClick={() => cambiarModo('homogeneo')}
           className={`py-1.5 px-3 rounded-sm font-label text-label-md transition-colors ${
             modo === 'homogeneo'
-              ? 'bg-light-primary text-light-on-primary shadow-sm'
+              ? 'bg-light-surface-container-lowest text-light-primary border border-light-outline-variant/80 shadow-sm'
               : 'text-light-on-surface-variant hover:text-light-on-surface'
           }`}
         >
@@ -504,7 +490,7 @@ export function ServidoresSubModule({
           onClick={() => cambiarModo('heterogeneo')}
           className={`py-1.5 px-3 rounded-sm font-label text-label-md transition-colors ${
             modo === 'heterogeneo'
-              ? 'bg-light-primary text-light-on-primary shadow-sm'
+              ? 'bg-light-surface-container-lowest text-light-primary border border-light-outline-variant/80 shadow-sm'
               : 'text-light-on-surface-variant hover:text-light-on-surface'
           }`}
         >
@@ -514,7 +500,7 @@ export function ServidoresSubModule({
 
       {modo === 'homogeneo' ? (
         <div className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md grid grid-cols-1 md:grid-cols-[160px_1fr] gap-gutter-md items-start'>
-          <label className='flex flex-col gap-1'>
+          <label className='flex flex-col gap-gutter-sm'>
             <span className='font-label text-label-md text-light-on-surface-variant'>
               Cantidad de servidores
             </span>
@@ -532,7 +518,7 @@ export function ServidoresSubModule({
                   },
                 })
               }
-              className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-md text-light-on-surface'
+              className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
             />
           </label>
 
@@ -565,16 +551,16 @@ export function ServidoresSubModule({
                         hets.length,
                         unidadTiempo,
                         (draft.tipos_solicitud || []).map((s) => s.id),
-                        (draft.colas || []).map((c) => c.id)
+                        (draft.colas || []).map((c) => c.id),
                       ),
                     ],
                   },
                 })
               }
-              className='inline-flex items-center gap-1 px-gutter-md py-1.5 rounded border border-light-primary/40 bg-light-primary-tint/50 text-light-primary font-label text-label-md'
+              className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
             >
               <span className='material-symbols-outlined text-[16px]'>add</span>
-              <span>Agregar servidor individual</span>
+              <span>Agregar servidor</span>
             </button>
           </div>
 
@@ -587,8 +573,10 @@ export function ServidoresSubModule({
                 <input
                   type='text'
                   value={h.nombre}
-                  onChange={(e) => actualizarHet(h.id, { nombre: e.target.value })}
-                  className='flex-1 rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-label text-label-md text-light-on-surface'
+                  onChange={(e) =>
+                    actualizarHet(h.id, { nombre: e.target.value })
+                  }
+                  className='flex-1 rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-label text-label-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                 />
                 <button
                   type='button'
@@ -602,7 +590,7 @@ export function ServidoresSubModule({
                       },
                     })
                   }
-                  className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
+                  className='h-8 w-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
                 >
                   <span className='material-symbols-outlined text-[18px]'>
                     delete
@@ -635,13 +623,13 @@ export function ServidoresSubModule({
                           <input
                             type='checkbox'
                             checked={(h.colas_asignadas_ids || []).includes(
-                              cola.id
+                              cola.id,
                             )}
                             onChange={() =>
                               actualizarHet(h.id, {
                                 colas_asignadas_ids: toggleId(
                                   h.colas_asignadas_ids || [],
-                                  cola.id
+                                  cola.id,
                                 ),
                               })
                             }
@@ -677,7 +665,7 @@ export function ServidoresSubModule({
                               actualizarHet(h.id, {
                                 tipos_solicitud_habilitados_ids: toggleId(
                                   h.tipos_solicitud_habilitados_ids || [],
-                                  sol.id
+                                  sol.id,
                                 ),
                               })
                             }
@@ -709,7 +697,9 @@ export function ServidoresSubModule({
                 <div className='flex flex-col gap-gutter-sm pl-gutter-md border-l-2 border-light-primary/30'>
                   {draft.tipos_solicitud
                     .filter((sol) =>
-                      (h.tipos_solicitud_habilitados_ids || []).includes(sol.id)
+                      (h.tipos_solicitud_habilitados_ids || []).includes(
+                        sol.id,
+                      ),
                     )
                     .map((sol) => (
                       <DistributionFieldGroup
@@ -750,7 +740,7 @@ export function ServidoresSubModule({
       )}
 
       {polivalentesCubriendo.length > 0 && (
-        <div className='rounded border border-success-container bg-success-container/40 px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface'>
+        <div className='rounded border border-light-primary/30 bg-light-primary-tint/40  px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface'>
           Servidores polivalentes de refuerzo asignados a este servicio:{' '}
           <strong>
             {polivalentesCubriendo.map((p) => p.nombre).join(', ')}
@@ -772,7 +762,7 @@ export function DerivacionesSubModule({
   const derivaciones = draft.servicios_subsiguientes || [];
   const sumaProb = derivaciones.reduce(
     (acc, d) => acc + (Number(d.probabilidad) || 0),
-    0
+    0,
   );
   const opcionesServicios = [
     draft,
@@ -783,7 +773,7 @@ export function DerivacionesSubModule({
     onChangeDraft({
       ...draft,
       servicios_subsiguientes: derivaciones.map((d) =>
-        d.id === id ? { ...d, ...patch } : d
+        d.id === id ? { ...d, ...patch } : d,
       ),
     });
   };
@@ -796,7 +786,8 @@ export function DerivacionesSubModule({
             Derivación tras finalizar atención
           </span>
           <span className='px-2 py-0.5 rounded-full bg-light-surface-container-high font-mono text-label-sm text-light-on-surface'>
-            Salen del sistema: {Math.max(0, Math.round((100 - sumaProb) * 100) / 100)}%
+            Salen del sistema:{' '}
+            {Math.max(0, Math.round((100 - sumaProb) * 100) / 100)}%
           </span>
         </div>
 
@@ -816,7 +807,7 @@ export function DerivacionesSubModule({
               ],
             });
           }}
-          className='inline-flex items-center gap-1 px-gutter-md py-1.5 rounded border border-light-primary/40 bg-light-primary-tint/50 text-light-primary font-label text-label-md'
+          className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
         >
           <span className='material-symbols-outlined text-[16px]'>add</span>
           <span>Agregar derivación</span>
@@ -830,7 +821,7 @@ export function DerivacionesSubModule({
       ) : (
         derivaciones.map((der) => {
           const destino = opcionesServicios.find(
-            (s) => s.id === der.servicio_destino_id
+            (s) => s.id === der.servicio_destino_id,
           );
           const colasDestino = destino?.colas || [];
           return (
@@ -841,13 +832,13 @@ export function DerivacionesSubModule({
               <div className='grid grid-cols-1 md:grid-cols-[1fr_120px_auto] gap-gutter-sm items-end'>
                 <label className='flex flex-col gap-1'>
                   <span className='font-label text-label-sm text-light-on-surface-variant'>
-                    Servicio de destino (incluye auto-derivación)
+                    Servicio de destino
                   </span>
                   <select
                     value={der.servicio_destino_id}
                     onChange={(e) => {
                       const dest = opcionesServicios.find(
-                        (s) => s.id === e.target.value
+                        (s) => s.id === e.target.value,
                       );
                       actualizarDer(der.id, {
                         servicio_destino_id: e.target.value,
@@ -859,7 +850,10 @@ export function DerivacionesSubModule({
                   >
                     <option value=''>Selecciona servicio...</option>
                     {opcionesServicios.map((s) => (
-                      <option key={s.id} value={s.id}>
+                      <option
+                        key={s.id}
+                        value={s.id}
+                      >
                         {s.nombre}
                         {s.id === draft.id ? ' (Este mismo servicio)' : ''}
                       </option>
@@ -881,9 +875,7 @@ export function DerivacionesSubModule({
                       onChange={(e) =>
                         actualizarDer(der.id, {
                           probabilidad:
-                            e.target.value === ''
-                              ? ''
-                              : Number(e.target.value),
+                            e.target.value === '' ? '' : Number(e.target.value),
                         })
                       }
                       className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-6 py-1.5 font-mono text-mono-sm text-light-on-surface'
@@ -900,11 +892,11 @@ export function DerivacionesSubModule({
                     onChangeDraft({
                       ...draft,
                       servicios_subsiguientes: derivaciones.filter(
-                        (d) => d.id !== der.id
+                        (d) => d.id !== der.id,
                       ),
                     })
                   }
-                  className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
+                  className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
                 >
                   <span className='material-symbols-outlined text-[18px]'>
                     delete
@@ -920,6 +912,7 @@ export function DerivacionesSubModule({
                     </span>
                     <label className='inline-flex items-center gap-1.5 font-body text-body-sm cursor-pointer'>
                       <input
+                        className='text-light-primary focus:ring-light-primary'
                         type='radio'
                         name={`ruteo-${der.id}`}
                         checked={der.modo_ruteo_colas !== 'distribucion'}
@@ -935,6 +928,7 @@ export function DerivacionesSubModule({
                     </label>
                     <label className='inline-flex items-center gap-1.5 font-body text-body-sm cursor-pointer'>
                       <input
+                        className='text-light-primary focus:ring-light-primary'
                         type='radio'
                         name={`ruteo-${der.id}`}
                         checked={der.modo_ruteo_colas === 'distribucion'}
@@ -968,7 +962,10 @@ export function DerivacionesSubModule({
                       className='max-w-sm rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
                     >
                       {colasDestino.map((c) => (
-                        <option key={c.id} value={c.id}>
+                        <option
+                          key={c.id}
+                          value={c.id}
+                        >
                           {c.nombre} (P{c.prioridad})
                         </option>
                       ))}

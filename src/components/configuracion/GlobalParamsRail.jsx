@@ -38,10 +38,10 @@ export default function GlobalParamsRail({
       {/* Parámetros globales */}
       <section
         aria-labelledby='global-config-title'
-        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
+        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
       >
         <header className='flex items-center gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
-          <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint group-hover:bg-light-primary group-hover:text-light-on-primary transition-colors duration-state-change flex items-center justify-center shrink-0'>
+          <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint transition-colors duration-state-change flex items-center justify-center shrink-0'>
             <span
               className='material-symbols-outlined text-[18px]'
               aria-hidden='true'
@@ -89,9 +89,7 @@ export default function GlobalParamsRail({
               role='tab'
               type='button'
               aria-selected={!esHoras}
-              onClick={() =>
-                onActualizarSimulacion('unidad_tiempo', 'minutos')
-              }
+              onClick={() => onActualizarSimulacion('unidad_tiempo', 'minutos')}
               className={`inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded-sm transition-colors duration-state-change ${
                 !esHoras
                   ? 'bg-light-primary text-light-on-primary shadow-sm'
@@ -101,9 +99,6 @@ export default function GlobalParamsRail({
               <span className='font-label text-label-md'>Minutos (min)</span>
             </button>
           </div>
-          <p className='font-body text-body-sm text-light-on-surface-variant'>
-            Convierte automáticamente todos los tiempos configurados.
-          </p>
         </div>
 
         {/* Horizonte de filas */}
@@ -159,7 +154,7 @@ export default function GlobalParamsRail({
         <div className='rounded border border-light-outline-variant/60 bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-sm'>
           <label className='inline-flex items-center justify-between gap-2 cursor-pointer'>
             <span className='font-label text-label-md text-light-on-surface'>
-              Limitar capacidad global
+              Limitar capacidad del sistema
             </span>
             <input
               type='checkbox'
@@ -167,7 +162,7 @@ export default function GlobalParamsRail({
               onChange={(e) =>
                 onActualizarCapacidadGlobal(
                   e.target.checked,
-                  capGlobal.capacidad
+                  capGlobal.capacidad,
                 )
               }
               className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
@@ -184,7 +179,7 @@ export default function GlobalParamsRail({
                   onChange={(e) =>
                     onActualizarCapacidadGlobal(
                       true,
-                      e.target.value === '' ? '' : Number(e.target.value)
+                      e.target.value === '' ? '' : Number(e.target.value),
                     )
                   }
                   className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-16 py-1.5 font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
@@ -193,9 +188,6 @@ export default function GlobalParamsRail({
                   clientes
                 </span>
               </div>
-              <span className='font-body text-body-sm text-light-on-surface-variant'>
-                Aplica únicamente a llegadas externas al sistema.
-              </span>
             </div>
           )}
         </div>
@@ -204,7 +196,7 @@ export default function GlobalParamsRail({
       {/* Resumen del sistema y acción principal */}
       <section
         aria-labelledby='launch-summary-title'
-        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
+        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant  duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
       >
         <header className='flex items-center justify-between gap-gutter-sm'>
           <h2
@@ -249,7 +241,8 @@ export default function GlobalParamsRail({
               Con llegadas directas
             </dt>
             <dd className='font-mono text-mono-md tabular-nums text-light-on-surface'>
-              {resumenSistema.serviciosActivos} / {resumenSistema.totalServicios}
+              {resumenSistema.serviciosActivos} /{' '}
+              {resumenSistema.totalServicios}
             </dd>
           </div>
           <div className='flex flex-col gap-0.5'>
@@ -289,7 +282,10 @@ export default function GlobalParamsRail({
               <span>Corrige los errores antes de simular</span>
             </div>
             {erroresGlobales.slice(0, 3).map((err, i) => (
-              <span key={i} className='font-body text-body-sm'>
+              <span
+                key={i}
+                className='font-body text-body-sm'
+              >
                 • {err}
               </span>
             ))}

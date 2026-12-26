@@ -94,7 +94,7 @@ export default function ConfiguracionView({
           onEjecutarSimulacion={handleEjecutar}
         />
 
-        <div className='flex flex-col gap-gutter-2xl min-w-0'>
+        <div className='flex flex-col gap-gutter-xl min-w-0'>
           {/* Sección unificada de servicios */}
           <section
             aria-labelledby='services-heading'
@@ -109,7 +109,7 @@ export default function ConfiguracionView({
                   >
                     Servicios del Sistema
                   </h1>
-                  <span className='px-2.5 py-0.5 rounded-full bg-light-primary-tint text-light-on-primary-tint font-mono text-label-md'>
+                  <span className='px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-mono text-label-md'>
                     {servicios.length}
                   </span>
                 </div>
@@ -118,36 +118,20 @@ export default function ConfiguracionView({
                   interrupciones locales
                 </p>
               </div>
-
-              <div className='flex items-center gap-gutter-sm'>
-                {servicios.length === 0 && (
-                  <button
-                    type='button'
-                    onClick={cargarDemo}
-                    className='inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-surface-container-lowest text-light-primary border-[1.5px] border-light-primary hover:bg-light-primary-tint transition-colors font-label text-label-lg'
-                  >
-                    <span className='material-symbols-outlined text-[18px]'>
-                      auto_awesome
-                    </span>
-                    <span>Cargar servicios de demo</span>
-                  </button>
-                )}
-
-                <button
-                  type='button'
-                  onClick={handleAbrirNuevo}
-                  className='inline-flex items-center gap-gutter-xs px-gutter-xl py-gutter-sm rounded bg-light-primary text-light-on-primary border border-light-primary shadow-sm hover:bg-light-primary-container transition-colors font-label text-label-lg'
-                >
-                  <span className='material-symbols-outlined text-[18px]'>
-                    add
-                  </span>
-                  <span>Agregar Servicio</span>
-                </button>
-              </div>
+              <button
+                type='button'
+                onClick={handleAbrirNuevo}
+                className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
+              >
+                <span className='material-symbols-outlined text-[18px]'>
+                  add
+                </span>
+                <span>Agregar Servicio</span>
+              </button>
             </header>
 
             {servicios.length === 0 ? (
-              <div className='rounded border-[1.5px] border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-2xl text-center flex flex-col items-center gap-gutter-md'>
+              <div className='rounded border-[1.5px] border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center flex flex-col items-center gap-gutter-md'>
                 <div className='w-12 h-12 rounded-full bg-light-primary-tint text-light-primary flex items-center justify-center'>
                   <span className='material-symbols-outlined text-[26px]'>
                     add_business
@@ -158,8 +142,9 @@ export default function ConfiguracionView({
                     Todavía no hay servicios configurados
                   </h2>
                   <p className='font-body text-body-md text-light-on-surface-variant mt-1'>
-                    Crea un servicio personalizado desde cero o carga el conjunto
-                    de demostración para explorar el simulador al instante.
+                    Crea un servicio personalizado desde cero o carga el
+                    conjunto de demostración para explorar el simulador al
+                    instante.
                   </p>
                 </div>
                 <div className='flex flex-wrap gap-gutter-md justify-center'>

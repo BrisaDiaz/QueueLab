@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
-import { crearServiciosDemo, generarServicioKey } from '../../services/config';
+import { generarServicioKey } from '../../services/config';
 import { ICONOS_SERVICIOS_DISPONIBLES } from '../../utils/serviceUiConfig';
 import {
   crearServicioPorDefecto,
-  generarId,
-  normalizarServicioEstado,
   validarServicio,
 } from '../../utils/simulationConfigSchema';
 import ModalDialog from '../common/ModalDialog';
@@ -42,7 +40,9 @@ export default function NuevoServicioModal({
 }) {
   const esEdicion = Boolean(servicioEditando);
   const [tabActiva, setTabActiva] = useState('general');
-  const [draft, setDraft] = useState(() => crearServicioPorDefecto(unidadTiempo));
+  const [draft, setDraft] = useState(() =>
+    crearServicioPorDefecto(unidadTiempo),
+  );
   const [erroresGuardado, setErroresGuardado] = useState([]);
   const [confirmandoSinLlegadas, setConfirmandoSinLlegadas] = useState(false);
 
@@ -59,24 +59,6 @@ export default function NuevoServicioModal({
     }
   }, [isOpen, servicioEditando, unidadTiempo]);
 
-  const plantillasDemo = crearServiciosDemo(unidadTiempo);
-
-  const aplicarPlantilla = (demoId) => {
-    const plantilla = plantillasDemo.find((d) => d.id === demoId);
-    if (!plantilla) return;
-    setDraft(
-      normalizarServicioEstado(
-        {
-          ...structuredClone(plantilla),
-          id: generarId('srv'),
-          nombre: `${plantilla.nombre} (Copia)`,
-          key: generarServicioKey(`${plantilla.nombre}_copia`),
-        },
-        unidadTiempo
-      )
-    );
-  };
-
   const finalizarGuardado = (servicioFinal) => {
     onGuardar({
       ...servicioFinal,
@@ -88,7 +70,7 @@ export default function NuevoServicioModal({
     const resultadoVal = validarServicio(
       draft,
       todosLosServicios,
-      servidoresPolivalentes
+      servidoresPolivalentes,
     );
     if (resultadoVal.errores.length > 0) {
       setErroresGuardado(resultadoVal.errores);
@@ -98,11 +80,10 @@ export default function NuevoServicioModal({
 
     // Regla §8 (Resolución final): confirmar limpieza de porcentajes previos de cola AL GUARDAR
     const teniaLlegadasAntes =
-      servicioEditando &&
-      servicioEditando.llegadas?.distribucion !== 'ninguna';
+      servicioEditando && servicioEditando.llegadas?.distribucion !== 'ninguna';
     const ahoraSinLlegadas = draft.llegadas?.distribucion === 'ninguna';
     const tienePorcentajesPrevios = (draft.colas || []).some(
-      (c) => Number(c.porcentaje_clientes) > 0
+      (c) => Number(c.porcentaje_clientes) > 0,
     );
 
     if (teniaLlegadasAntes && ahoraSinLlegadas && tienePorcentajesPrevios) {
@@ -126,7 +107,9 @@ export default function NuevoServicioModal({
             id='service-modal-title'
             className='font-title text-title-lg text-light-on-surface'
           >
-            {esEdicion ? `Editar · ${servicioEditando.nombre}` : 'Agregar Servicio'}
+            {esEdicion
+              ? `Editar · ${servicioEditando.nombre}`
+              : 'Agregar Servicio'}
           </h2>
           <p className='font-body text-body-sm text-light-on-surface-variant'>
             Configura llegadas, colas, tipos de solicitud, servidores,
@@ -174,62 +157,19 @@ export default function NuevoServicioModal({
       {/* Contenido de la pestaña activa */}
       <div className='p-gutter-xl max-h-[65vh] overflow-y-auto flex flex-col gap-gutter-lg'>
         {tabActiva === 'general' && (
-          <div className='flex flex-col gap-gutter-lg'>
-            {!esEdicion && (
-              <label className='flex flex-col gap-1'>
-                <span className='font-label text-label-sm text-light-on-surface-variant'>
-                  Opcional: cargar parámetros desde plantilla demo
-                </span>
-                <select
-                  defaultValue=''
-                  onChange={(e) => {
-                    if (e.target.value) aplicarPlantilla(e.target.value);
-                  }}
-                  className='max-w-md rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
-                >
-                  <option value=''>-- En blanco (servicio nuevo) --</option>
-                  {plantillasDemo.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-
-            <div className='grid grid-cols-1 md:grid-cols-[1fr_200px] gap-gutter-md'>
-              <label className='flex flex-col gap-1'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Nombre del servicio
-                </span>
-                <input
-                  type='text'
-                  value={draft.nombre}
-                  placeholder='Ej. Envíos Internacionales'
-                  onChange={(e) =>
-                    setDraft({ ...draft, nombre: e.target.value })
-                  }
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
-                />
-              </label>
-
-              <label className='flex flex-col gap-1'>
-                <span className='font-label text-label-md text-light-on-surface-variant'>
-                  Icono representativo
-                </span>
-                <select
-                  value={draft.icon || 'local_post_office'}
-                  onChange={(e) => setDraft({ ...draft, icon: e.target.value })}
-                  className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-gutter-sm font-body text-body-md text-light-on-surface'
-                >
-                  {ICONOS_SERVICIOS_DISPONIBLES.map((ic) => (
-                    <option key={ic.id} value={ic.id}>
-                      {ic.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+          <div className='flex flex-col gap-gutter-md'>
+            <label className='flex flex-col gap-1'>
+              <span className='font-label text-label-md text-light-on-surface-variant'>
+                Nombre del servicio
+              </span>
+              <input
+                type='text'
+                value={draft.nombre}
+                placeholder='Ej. Envíos Internacionales'
+                onChange={(e) => setDraft({ ...draft, nombre: e.target.value })}
+                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-sm pr-10 py-1.5 font-label text-label-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+              />
+            </label>
 
             <div className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md'>
               <DistributionFieldGroup
@@ -253,7 +193,10 @@ export default function NuevoServicioModal({
         )}
 
         {tabActiva === 'solicitudes' && (
-          <SolicitudesSubModule draft={draft} onChangeDraft={setDraft} />
+          <SolicitudesSubModule
+            draft={draft}
+            onChangeDraft={setDraft}
+          />
         )}
 
         {tabActiva === 'servidores' && (
@@ -267,13 +210,21 @@ export default function NuevoServicioModal({
 
         {tabActiva === 'interrupciones' && (
           <InterruptionListEditor
+            label={
+              <>
+                <span className='inline-flex items-center gap-2 cursor-pointer font-label text-label-lg text-light-on-surface'>
+                  Interrupciones de servicio (
+                  {draft.interrupciones?.length || 0})
+                </span>
+              </>
+            }
             interrupciones={draft.interrupciones || []}
             onChange={(ints) => setDraft({ ...draft, interrupciones: ints })}
             modo='local'
             unidadTiempo={unidadTiempo}
             servicioActual={draft}
             todosLosServicios={todosLosServicios.map((s) =>
-              s.id === draft.id ? draft : s
+              s.id === draft.id ? draft : s,
             )}
             servidoresPolivalentes={servidoresPolivalentes}
           />
@@ -296,7 +247,10 @@ export default function NuevoServicioModal({
               Revisa los siguientes puntos antes de guardar:
             </span>
             {erroresGuardado.map((err, i) => (
-              <span key={i} className='font-body text-body-sm'>
+              <span
+                key={i}
+                className='font-body text-body-sm'
+              >
                 • {err}
               </span>
             ))}
@@ -306,9 +260,9 @@ export default function NuevoServicioModal({
         {confirmandoSinLlegadas && (
           <div className='rounded border border-warning-container bg-warning-container text-on-warning-container p-gutter-md flex flex-col gap-gutter-sm'>
             <p className='font-body text-body-md'>
-              Has cambiado este servicio a <strong>Sin llegadas directas</strong>.
-              ¿Deseas limpiar a 0% los porcentajes previos configurados en sus
-              colas?
+              Has cambiado este servicio a{' '}
+              <strong>Sin llegadas directas</strong>. ¿Deseas limpiar a 0% los
+              porcentajes previos configurados en sus colas?
             </p>
             <div className='flex flex-wrap gap-gutter-sm justify-end'>
               <button

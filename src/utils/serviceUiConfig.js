@@ -33,9 +33,9 @@ export const obtenerIconoServicio = (servicioOKey) => {
   if (servicioOKey && typeof servicioOKey === 'object') {
     if (servicioOKey.icon) return servicioOKey.icon;
     const key = servicioOKey.key || '';
-    return ICONOS_SERVICIOS_BASE[key] || 'local_post_office';
+    return ICONOS_SERVICIOS_BASE[key] || 'storefront';
   }
-  return ICONOS_SERVICIOS_BASE[servicioOKey] || 'local_post_office';
+  return ICONOS_SERVICIOS_BASE[servicioOKey] || 'storefront';
 };
 
 /**

@@ -19,7 +19,7 @@ export default function WelcomeDemoModal({
       <header className='px-gutter-xl py-gutter-lg border-b border-light-outline-variant bg-light-surface-container-low/60 flex items-center gap-gutter-md'>
         <div className='w-10 h-10 rounded bg-light-primary text-light-on-primary flex items-center justify-center shrink-0'>
           <span className='material-symbols-outlined text-[22px]'>
-            local_post_office
+            storefront
           </span>
         </div>
         <div>

@@ -33,19 +33,17 @@ export default function MultitaskServersSection({
     >
       <div className='flex flex-wrap items-center justify-between gap-gutter-md'>
         <div className='flex items-center gap-gutter-sm'>
-          <div className='w-9 h-9 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0'>
-            <span className='material-symbols-outlined text-[20px]'>
-              hub
-            </span>
-          </div>
           <div>
             <h2
               id='polivalent-section-title'
               className='font-title text-title-lg text-light-on-surface'
             >
-              Servidores Polivalentes
+              Servidores Polivalentes{' '}
+              <span className='ml-1 px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-mono text-label-md'>
+                {servidoresPolivalentes.length}
+              </span>
             </h2>
-            <p className='font-body text-body-sm text-light-on-surface-variant'>
+            <p className='font-body text-body-md text-light-on-surface-variant'>
               Recursos flexibles de respaldo que atienden múltiples servicios
               según prioridad y tiempo de traslado
             </p>
@@ -56,7 +54,7 @@ export default function MultitaskServersSection({
           type='button'
           onClick={onAgregarPolivalente}
           disabled={servicios.length === 0}
-          className='inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded bg-light-surface-container-lowest text-light-primary border-[1.5px] border-light-primary hover:bg-light-primary-tint transition-colors font-label text-label-md disabled:opacity-50 disabled:cursor-not-allowed'
+          className='inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline'
         >
           <span className='material-symbols-outlined text-[18px]'>add</span>
           <span>Agregar Servidor Polivalente</span>
@@ -64,7 +62,7 @@ export default function MultitaskServersSection({
       </div>
 
       {servidoresPolivalentes.length === 0 ? (
-        <div className='rounded border border-dashed border-light-outline-variant bg-light-surface-container-low/60 px-gutter-xl py-gutter-lg text-center'>
+        <div className='bg-white rounded border border-dashed border-light-outline-variant bg-light-surface-container-low/60 px-gutter-xl py-gutter-lg text-center'>
           <p className='font-body text-body-md text-light-on-surface-variant'>
             No hay servidores polivalentes configurados. Agrega uno si deseas
             compartir un servidor de refuerzo entre varios servicios.
@@ -81,7 +79,7 @@ export default function MultitaskServersSection({
               onActualizarPolivalente({
                 ...pol,
                 asignaciones: pol.asignaciones.map((a) =>
-                  a.id === asigActualizada.id ? asigActualizada : a
+                  a.id === asigActualizada.id ? asigActualizada : a,
                 ),
               });
             };
@@ -107,12 +105,12 @@ export default function MultitaskServersSection({
                           nombre: e.target.value,
                         })
                       }
-                      className='flex-1 rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1 font-title text-title-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                      className='flex-1 rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                     />
                   </div>
 
                   <div className='flex items-center gap-gutter-md'>
-                    <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface'>
+                    {/* <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface'>
                       <input
                         type='checkbox'
                         checked={pol.activo !== false}
@@ -125,7 +123,7 @@ export default function MultitaskServersSection({
                         className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
                       />
                       <span>Activo</span>
-                    </label>
+                    </label> */}
 
                     <button
                       type='button'
@@ -180,13 +178,13 @@ export default function MultitaskServersSection({
                 <div className='flex flex-col gap-gutter-md'>
                   <div className='flex items-center justify-between'>
                     <h3 className='font-label text-label-lg text-light-on-surface'>
-                      Servicios asignados (orden de prioridad)
+                      Servicios asignados
                     </h3>
                     <button
                       type='button'
                       onClick={() => {
                         const asignadosIds = new Set(
-                          pol.asignaciones.map((a) => a.servicio_id)
+                          pol.asignaciones.map((a) => a.servicio_id),
                         );
                         const siguiente =
                           servicios.find((s) => !asignadosIds.has(s.id)) ||
@@ -199,7 +197,7 @@ export default function MultitaskServersSection({
                             crearAsignacionPolivalentePorDefecto(
                               siguiente.id,
                               unidadTiempo,
-                              pol.asignaciones.length + 1
+                              pol.asignaciones.length + 1,
                             ),
                           ],
                         });
@@ -221,7 +219,7 @@ export default function MultitaskServersSection({
                   ) : (
                     pol.asignaciones.map((asig) => {
                       const srvObj = servicios.find(
-                        (s) => s.id === asig.servicio_id
+                        (s) => s.id === asig.servicio_id,
                       );
                       return (
                         <div
@@ -244,13 +242,16 @@ export default function MultitaskServersSection({
                                     tiempos_por_solicitud: {},
                                   })
                                 }
-                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'
+                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                               >
                                 <option value=''>
                                   Selecciona un servicio...
                                 </option>
                                 {servicios.map((s) => (
-                                  <option key={s.id} value={s.id}>
+                                  <option
+                                    key={s.id}
+                                    value={s.id}
+                                  >
                                     {s.nombre}
                                   </option>
                                 ))}
@@ -274,7 +275,7 @@ export default function MultitaskServersSection({
                                         : Number(e.target.value),
                                   })
                                 }
-                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm text-light-on-surface'
+                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                               />
                             </label>
 
@@ -284,12 +285,12 @@ export default function MultitaskServersSection({
                                 onActualizarPolivalente({
                                   ...pol,
                                   asignaciones: pol.asignaciones.filter(
-                                    (a) => a.id !== asig.id
+                                    (a) => a.id !== asig.id,
                                   ),
                                 })
                               }
                               aria-label='Quitar asignación'
-                              className='p-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
+                              className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
                             >
                               <span className='material-symbols-outlined text-[18px]'>
                                 delete
@@ -320,7 +321,7 @@ export default function MultitaskServersSection({
                                               asig,
                                               'colas_ids',
                                               cola.id,
-                                              updateAsig
+                                              updateAsig,
                                             )
                                           }
                                           className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
@@ -354,7 +355,7 @@ export default function MultitaskServersSection({
                                                 asig,
                                                 'tipos_solicitud_ids',
                                                 sol.id,
-                                                updateAsig
+                                                updateAsig,
                                               )
                                             }
                                             className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
@@ -368,7 +369,7 @@ export default function MultitaskServersSection({
                                       <input
                                         type='checkbox'
                                         checked={Boolean(
-                                          asig.usar_tiempo_por_solicitud
+                                          asig.usar_tiempo_por_solicitud,
                                         )}
                                         onChange={(e) =>
                                           updateAsig({
@@ -392,7 +393,7 @@ export default function MultitaskServersSection({
                                 <div className='flex flex-col gap-gutter-sm pl-gutter-md border-l-2 border-light-primary/30'>
                                   {(asig.tipos_solicitud_ids?.length > 0
                                     ? srvObj.tipos_solicitud.filter((s) =>
-                                        asig.tipos_solicitud_ids.includes(s.id)
+                                        asig.tipos_solicitud_ids.includes(s.id),
                                       )
                                     : srvObj.tipos_solicitud
                                   ).map((sol) => (
@@ -443,10 +444,14 @@ export default function MultitaskServersSection({
 
                 {/* Interrupciones propias del polivalente */}
                 <div className='border-t border-light-surface-container-high pt-gutter-md flex flex-col gap-gutter-sm'>
-                  <h3 className='font-label text-label-lg text-light-on-surface'>
-                    Interrupciones de este servidor polivalente
-                  </h3>
                   <InterruptionListEditor
+                    label={
+                      <>
+                        <h3 className='font-label text-label-lg text-light-on-surface'>
+                          Interrupciones de este servidor polivalente
+                        </h3>
+                      </>
+                    }
                     interrupciones={pol.interrupciones || []}
                     onChange={(ints) =>
                       onActualizarPolivalente({ ...pol, interrupciones: ints })

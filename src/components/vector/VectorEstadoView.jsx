@@ -110,7 +110,6 @@ export default function VectorEstadoView({ cabeceras, filas }) {
   );
 
   const [visibleServices, setVisibleServices] = useState({});
-  const [mostrarDisconformidad, setMostrarDisconformidad] = useState(false);
   const [paginaActual, setPaginaActual] = useState(0);
 
   useEffect(() => {
@@ -149,10 +148,10 @@ export default function VectorEstadoView({ cabeceras, filas }) {
   const filteredCabeceras = useMemo(() => {
     const visibles = cabeceras.filter(
       (header) =>
-        COLUMNAS_FIJAS.includes(header.key) || visibleServices[header.key]
+        COLUMNAS_FIJAS.includes(header.key) || visibleServices[header.key],
     );
-    return filtrarCabecerasPorDisconformidad(visibles, mostrarDisconformidad);
-  }, [cabeceras, visibleServices, mostrarDisconformidad]);
+    return filtrarCabecerasPorDisconformidad(visibles, true);
+  }, [cabeceras, visibleServices]);
 
   const headerRows = useMemo(() => {
     const maxDepth = getMaxDepth(filteredCabeceras);
@@ -202,11 +201,11 @@ export default function VectorEstadoView({ cabeceras, filas }) {
       {/* Filtro de servicios */}
       <section
         aria-labelledby='filter-services-title'
-        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
+        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
       >
-        <header className='flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
-          <div className='flex items-center gap-gutter-md'>
-            <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint group-hover:bg-light-primary group-hover:text-light-on-primary transition-colors duration-state-change flex items-center justify-center shrink-0'>
+        <header className='w-full flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+          <div className='w-full flex items-center gap-gutter-md'>
+            <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint transition-colors duration-state-change flex items-center justify-center shrink-0'>
               <span
                 className='material-symbols-outlined text-[18px]'
                 aria-hidden='true'
@@ -214,29 +213,20 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                 filter_alt
               </span>
             </div>
-          <div className='flex items-center justify-between flex-1 gap-gutter-md flex-wrap'>
-            <div>
-              <h2
-                id='filter-services-title'
-                className='font-title text-title-md text-light-on-surface'
-              >
-                Seleccionar servicios y columnas a mostrar
-              </h2>
-              <p className='font-body text-body-sm text-light-on-surface-variant'>
-                Filtra servicios, servidores polivalentes y columnas opcionales en
-                la tabla del vector de estados.
-              </p>
+            <div className='flex items-center justify-between flex-1 gap-gutter-md flex-wrap'>
+              <div>
+                <h2
+                  id='filter-services-title'
+                  className='font-title text-title-md text-light-on-surface'
+                >
+                  Seleccionar servicios y columnas a mostrar
+                </h2>
+                <p className='font-body text-body-sm text-light-on-surface-variant'>
+                  Filtra servicios, servidores polivalentes y columnas
+                  opcionales en la tabla del vector de estados.
+                </p>
+              </div>
             </div>
-            <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface shrink-0'>
-              <input
-                type='checkbox'
-                checked={mostrarDisconformidad}
-                onChange={(e) => setMostrarDisconformidad(e.target.checked)}
-                className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
-              />
-              <span>Columna clientes_disconformes</span>
-            </label>
-          </div>
           </div>
         </header>
 
@@ -278,7 +268,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                   esPol
                     ? 'bg-light-secondary-container text-light-on-secondary-container border-light-secondary/30 hover:border-light-secondary'
                     : 'bg-light-primary-tint text-light-on-primary-tint border-light-primary/30 hover:border-light-primary'
-                } ${activo ? '' : 'opacity-50'}`}
+                } ${activo ? '' : 'bg-white'}`}
               >
                 <span
                   className='material-symbols-outlined text-[16px]'

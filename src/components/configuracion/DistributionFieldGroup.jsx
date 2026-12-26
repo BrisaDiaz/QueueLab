@@ -63,7 +63,7 @@ export default function DistributionFieldGroup({
             {label}
           </span>
           {mostrarTasaEquivalente && tasaEq > 0 && (
-            <span className='font-mono text-mono-sm text-light-primary bg-light-primary-tint px-1.5 py-0.5 rounded-sm tabular-nums'>
+            <span className='px-2 py-0.5 rounded-full bg-light-surface-container-high font-mono text-label-sm text-light-on-surface tabular-nums'>
               ~{formatearDecimal(tasaEq, 1)} {sufijoTasa}
             </span>
           )}
@@ -85,7 +85,10 @@ export default function DistributionFieldGroup({
           className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
         >
           {opciones.map((op) => (
-            <option key={op.value} value={op.value}>
+            <option
+              key={op.value}
+              value={op.value}
+            >
               {op.label}
             </option>
           ))}

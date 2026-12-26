@@ -39,13 +39,13 @@ export default {
         'light-surface-dim': '#D7DBDB',
         'light-surface-bright': '#FFFFFF',
         'light-surface-container-lowest': '#FFFFFF',
-        'light-surface-container-low': '#F0F4F4',
+        'light-surface-container-low': '#f6f9f9',
         'light-surface-container': '#EBEFEF',
         'light-surface-container-high': '#E5E9E9',
         'light-surface-container-highest': '#DFE3E3',
         'light-on-surface': '#181C1D',
         'light-surface-variant': '#DBE4E8',
-        'light-on-surface-variant': '#40484B',
+        'light-on-surface-variant': '#4e6064',
         'light-outline': '#70787C',
         'light-outline-variant': '#BFC8CC',
       },
@@ -74,20 +74,62 @@ export default {
         mono: ['"Geist Mono"', 'monospace'],
       },
       fontSize: {
-        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
-        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
-        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
-        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
-        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
-        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
-        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
-        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
-        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
-        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
-        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
-        'mono-lg': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
-        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
-        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'display-lg': [
+          '36px',
+          { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' },
+        ],
+        'display-lg-mobile': [
+          '28px',
+          { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' },
+        ],
+        'headline-lg': [
+          '24px',
+          { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' },
+        ],
+        'headline-md': [
+          '18px',
+          { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' },
+        ],
+        'title-md': [
+          '16px',
+          { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' },
+        ],
+        'body-lg': [
+          '15px',
+          { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' },
+        ],
+        'body-md': [
+          '14px',
+          { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' },
+        ],
+        'body-sm': [
+          '12px',
+          { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' },
+        ],
+        'label-lg': [
+          '14px',
+          { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' },
+        ],
+        'label-md': [
+          '12px',
+          { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' },
+        ],
+        'label-sm': [
+          '11px',
+          { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' },
+        ],
+        'mono-lg': [
+          '16px',
+          { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' },
+        ],
+        'mono-md': [
+          '14px',
+          { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' },
+        ],
+        'mono-sm': [
+          '12px',
+          { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' },
+        ],
       },
       transitionDuration: {
         'state-change': '120ms',

@@ -144,7 +144,6 @@ export default function SystemDiagramView({ configState }) {
   } = configState;
 
   const [zoom, setZoom] = useState(1);
-  const [mostrarCodigo, setMostrarCodigo] = useState(false);
   const [svgHtml, setSvgHtml] = useState('');
   const [errorRender, setErrorRender] = useState(null);
   const renderCounterRef = useRef(0);
@@ -157,7 +156,7 @@ export default function SystemDiagramView({ configState }) {
         servidoresPolivalentes,
         interrupcionesGlobales,
       }),
-    [simulacion, servicios, servidoresPolivalentes, interrupcionesGlobales]
+    [simulacion, servicios, servidoresPolivalentes, interrupcionesGlobales],
   );
 
   useEffect(() => {
@@ -249,20 +248,11 @@ export default function SystemDiagramView({ configState }) {
               </span>
             </button>
           </div>
-
-          <button
-            type='button'
-            onClick={() => setMostrarCodigo((v) => !v)}
-            className='inline-flex items-center gap-1.5 px-gutter-md py-1.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:border-light-primary font-label text-label-md'
-          >
-            <span className='material-symbols-outlined text-[18px]'>code</span>
-            <span>{mostrarCodigo ? 'Ocultar Mermaid' : 'Ver código Mermaid'}</span>
-          </button>
         </div>
       </header>
 
       {servicios.length === 0 ? (
-        <div className='rounded border-[1.5px] border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-2xl text-center'>
+        <div className='rounded border-[1.5px] border-dashed border-light-outline-variant bg-light-surface-container-lowest p-gutter-xl text-center'>
           <p className='font-body text-body-md text-light-on-surface-variant'>
             Agrega al menos un servicio o carga los servicios de demo para
             visualizar el grafo del sistema.
@@ -285,12 +275,6 @@ export default function SystemDiagramView({ configState }) {
                 dangerouslySetInnerHTML={{ __html: svgHtml }}
               />
             </div>
-          )}
-
-          {mostrarCodigo && (
-            <pre className='border-t border-light-outline-variant bg-light-surface-container-high/60 p-gutter-lg font-mono text-mono-sm text-light-on-surface overflow-x-auto'>
-              {dsl}
-            </pre>
           )}
         </section>
       )}

@@ -49,12 +49,12 @@ export default function ServiceCard({
     : srv.cantidad || 1;
 
   return (
-    <article className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col justify-between'>
+    <article className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant transition-colors duration-state-change rounded shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col justify-between'>
       <div className='p-gutter-xl flex flex-col gap-gutter-md'>
         {/* Header de la tarjeta */}
         <header className='flex items-start justify-between gap-gutter-md'>
           <div className='flex items-center gap-gutter-md min-w-0'>
-            <div className='w-10 h-10 rounded bg-light-primary-tint text-light-on-primary-tint group-hover:bg-light-primary group-hover:text-light-on-primary transition-colors duration-state-change flex items-center justify-center shrink-0'>
+            <div className='w-10 h-10 rounded bg-light-primary-tint text-light-on-primary-tint transition-colors duration-state-change flex items-center justify-center shrink-0'>
               <span
                 className='material-symbols-outlined text-[20px]'
                 aria-hidden='true'
@@ -69,7 +69,7 @@ export default function ServiceCard({
               <p className='font-body text-body-sm text-light-on-surface-variant truncate'>
                 {sinLlegadas
                   ? 'Sin llegadas directas (solo derivados)'
-                  : `${formatearResumenDistribucion(servicio.llegadas, sufijoTiempo)} · ~${formatearDecimal(tasaLlegadaEq, 1)} ${sufijoTasa}`}
+                  : `~${formatearDecimal(tasaLlegadaEq, 1)} ${sufijoTasa}`}
               </p>
             </div>
           </div>
@@ -171,9 +171,7 @@ export default function ServiceCard({
                     <span className='text-light-error'>Abandono</span>
                   )}
                   {cola.tiempo_disconformidad_habilitado && (
-                    <span className='text-on-warning-container'>
-                      Disconf.
-                    </span>
+                    <span className='text-on-warning-container'>Disconf.</span>
                   )}
                 </div>
               </div>
@@ -196,7 +194,7 @@ export default function ServiceCard({
               <span className='font-mono text-mono-sm text-light-on-surface-variant'>
                 {formatearResumenDistribucion(
                   srv.distribucion_atencion,
-                  sufijoTiempo
+                  sufijoTiempo,
                 )}
               </span>
             </div>
@@ -216,7 +214,7 @@ export default function ServiceCard({
                       ? 'Tiempo por solicitud'
                       : formatearResumenDistribucion(
                           h.distribucion_atencion,
-                          sufijoTiempo
+                          sufijoTiempo,
                         )}
                   </span>
                 </div>
@@ -233,7 +231,7 @@ export default function ServiceCard({
             </span>
             {servicio.servicios_subsiguientes.map((der) => {
               const destino = todosLosServicios.find(
-                (s) => s.id === der.servicio_destino_id
+                (s) => s.id === der.servicio_destino_id,
               );
               const esAuto = der.servicio_destino_id === servicio.id;
               return (
@@ -246,7 +244,7 @@ export default function ServiceCard({
                   </span>
                   <span>{destino?.nombre || 'Destino'}</span>
                   <span className='font-mono text-label-sm text-light-primary'>
-                    {der.probabilidad}%
+                    ({der.probabilidad}%)
                   </span>
                 </span>
               );
