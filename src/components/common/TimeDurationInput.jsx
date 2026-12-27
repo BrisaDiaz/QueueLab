@@ -52,7 +52,7 @@ export default function TimeDurationInput({
     }
   };
 
-  const placeholder = includeSeconds ? 'hh : mm : ss' : 'hh : mm';
+  const placeholder = includeSeconds ? 'hh:mm:ss' : 'hh:mm';
 
   return (
     <label className='flex flex-col gap-gutter-xs'>

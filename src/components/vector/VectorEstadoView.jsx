@@ -49,13 +49,18 @@ const getFlattenedRowValues = (rowData, headersDefinition) => {
   headersDefinition.forEach((header) => {
     const nested = header.subheaders || header.headers;
     if (Array.isArray(nested) && nested.length > 0) {
-      values = values.concat(
-        getFlattenedRowValues(rowData[header.key] || {}, nested)
-      );
+      const candidate = rowData ? rowData[header.key] : undefined;
+      const nextScope =
+        candidate !== null &&
+        candidate !== undefined &&
+        typeof candidate === 'object'
+          ? candidate
+          : rowData || {};
+      values = values.concat(getFlattenedRowValues(nextScope, nested));
     } else if (header.key) {
       values.push({
         key: header.key,
-        value: rowData[header.key],
+        value: rowData ? rowData[header.key] : undefined,
       });
     }
   });
@@ -66,7 +71,10 @@ const formatValueForDisplay = (value) => {
   if (value === null || value === undefined) {
     return '-';
   }
-  if (typeof value === 'number' && !Number.isInteger(value)) {
+  if (value === Infinity) {
+    return 'Permanente';
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
     return parseFloat(value.toFixed(4));
   }
   return value;
