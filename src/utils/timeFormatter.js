@@ -23,7 +23,7 @@ export const formatHoursToHHMMSS = (hours) => {
 };
 
 /**
- * Convierte horas decimales a formato de entrada espaciado `HH : MM` o `HH : MM : SS`.
+ * Convierte horas decimales a formato de entrada espaciado `HH:MM` o `HH:MM:SS`.
  * @param {number} decimalHours - Valor numérico en horas.
  * @param {boolean} [includeSeconds=false] - Si incluye componente de segundos.
  * @returns {string} Duración formateada.
@@ -37,7 +37,7 @@ export const formatDecimalToDuration = (
     Number.isNaN(decimalHours) ||
     decimalHours < 0
   ) {
-    return includeSeconds ? '00 : 00 : 00' : '00 : 00';
+    return includeSeconds ? '00:00:00' : '00:00';
   }
 
   if (includeSeconds) {
@@ -45,17 +45,17 @@ export const formatDecimalToDuration = (
     const h = Math.floor(totalSeconds / 3600);
     const m = Math.floor((totalSeconds % 3600) / 60);
     const s = totalSeconds % 60;
-    return `${pad2(h)} : ${pad2(m)} : ${pad2(s)}`;
+    return `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
   }
 
   const totalMinutes = Math.round(decimalHours * 60);
   const h = Math.floor(totalMinutes / 60);
   const m = totalMinutes % 60;
-  return `${pad2(h)} : ${pad2(m)}`;
+  return `${pad2(h)}:${pad2(m)}`;
 };
 
 /**
- * Parsea una cadena `HH : MM` o `HH : MM : SS` a horas decimales.
+ * Parsea una cadena `HH:MM` o `HH:MM:SS` a horas decimales.
  * @param {string} rawText - Texto ingresado por el usuario.
  * @param {boolean} [includeSeconds=false] - Si espera formato con segundos.
  * @returns {{ valid: boolean, value: number }} Resultado del parseo.

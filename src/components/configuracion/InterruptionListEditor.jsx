@@ -116,7 +116,7 @@ export default function InterruptionListEditor({
           </p>
         )
       ) : (
-        interrupciones.map((item, idx) => {
+        interrupciones.map((item) => {
           const afectadosSet = new Set(item.servidores_afectados_ids || []);
           const contingenciaSet = new Set(
             item.servidores_contingencia_ids || [],

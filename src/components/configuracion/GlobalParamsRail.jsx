@@ -1,3 +1,4 @@
+import TimeDurationInput from '../common/TimeDurationInput';
 import {
   formatearDecimal,
   formatearEntero,
@@ -6,8 +7,8 @@ import { obtenerSufijoTasa } from '../../utils/distributions';
 
 /**
  * Panel lateral izquierdo fijo con parámetros globales de la corrida
- * (unidad de tiempo con conversión automática, horizonte de filas y capacidad global),
- * resumen vivo del sistema y botón de ejecución.
+ * (unidad de tiempo con conversión automática, simulación por filas o por tiempo
+ * y capacidad global), resumen vivo del sistema y botón de ejecución.
  */
 export default function GlobalParamsRail({
   simulacion,
@@ -22,6 +23,7 @@ export default function GlobalParamsRail({
   onEjecutarSimulacion,
 }) {
   const esHoras = (simulacion.unidad_tiempo || 'horas') === 'horas';
+  const esPorFilas = simulacion.tipo_simulacion !== 'tiempo';
   const capGlobal = simulacion.capacidad_global_sistema || {
     habilitada: false,
     capacidad: 100,
@@ -101,52 +103,152 @@ export default function GlobalParamsRail({
           </div>
         </div>
 
-        {/* Horizonte de filas */}
-        <div className='flex flex-col gap-gutter-md'>
-          <label className='flex flex-col gap-gutter-xs'>
-            <span className='font-label text-label-md text-light-on-surface-variant'>
-              Cantidad de filas a simular
-            </span>
-            <div className='relative flex items-center'>
-              <input
-                type='number'
-                min={1}
-                value={simulacion.cantidad_de_filas}
-                onChange={(e) => handleNumero('cantidad_de_filas', e)}
-                className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-md pr-14 py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
-              />
-              <span className='font-body text-body-sm text-light-outline absolute right-gutter-md pointer-events-none'>
-                filas
-              </span>
+        {/* Tipo de simulación (Por filas / Por tiempo) */}
+        <div className='flex flex-col gap-gutter-xs'>
+          <span className='font-label text-label-md text-light-on-surface-variant'>
+            Tipo de simulación
+          </span>
+          <div className='flex flex-col gap-gutter-md'>
+            <div
+              role='tablist'
+              aria-label='Tipo de simulación'
+              className='grid grid-cols-2 p-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant gap-gutter-xs'
+            >
+              <button
+                role='tab'
+                type='button'
+                aria-selected={esPorFilas}
+                onClick={() =>
+                  onActualizarSimulacion('tipo_simulacion', 'filas')
+                }
+                className={`inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded-sm transition-colors duration-state-change ${
+                  esPorFilas
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span
+                  className='material-symbols-outlined text-[16px]'
+                  aria-hidden='true'
+                >
+                  table_rows
+                </span>
+                <span className='font-label text-label-md'>Por filas</span>
+              </button>
+              <button
+                role='tab'
+                type='button'
+                aria-selected={!esPorFilas}
+                onClick={() =>
+                  onActualizarSimulacion('tipo_simulacion', 'tiempo')
+                }
+                className={`inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded-sm transition-colors duration-state-change ${
+                  !esPorFilas
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span
+                  className='material-symbols-outlined text-[16px]'
+                  aria-hidden='true'
+                >
+                  schedule
+                </span>
+                <span className='font-label text-label-md'>Por tiempo</span>
+              </button>
             </div>
-          </label>
 
-          <div className='grid grid-cols-2 gap-gutter-md'>
-            <label className='flex flex-col gap-gutter-xs'>
-              <span className='font-label text-label-md text-light-on-surface-variant'>
-                Filas a mostrar
-              </span>
-              <input
-                type='number'
-                min={1}
-                value={simulacion.filas_a_mostrar}
-                onChange={(e) => handleNumero('filas_a_mostrar', e)}
-                className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
-              />
-            </label>
+            {esPorFilas ? (
+              <div className='flex flex-col gap-gutter-md'>
+                <label className='flex flex-col gap-gutter-xs'>
+                  <span className='font-label text-label-md text-light-on-surface-variant'>
+                    Cantidad de filas a simular
+                  </span>
+                  <div className='relative flex items-center'>
+                    <input
+                      type='number'
+                      min={1}
+                      value={simulacion.cantidad_de_filas}
+                      onChange={(e) => handleNumero('cantidad_de_filas', e)}
+                      className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest pl-gutter-md pr-14 py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                    <span className='font-body text-body-sm text-light-outline absolute right-gutter-md pointer-events-none'>
+                      filas
+                    </span>
+                  </div>
+                </label>
 
-            <label className='flex flex-col gap-gutter-xs'>
-              <span className='font-label text-label-md text-light-on-surface-variant'>
-                Fila desde
-              </span>
-              <input
-                type='number'
-                min={1}
-                value={simulacion.fila_desde}
-                onChange={(e) => handleNumero('fila_desde', e)}
-                className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
-              />
-            </label>
+                <div className='grid grid-cols-2 gap-gutter-md'>
+                  <label className='flex flex-col gap-gutter-xs'>
+                    <span className='font-label text-label-md text-light-on-surface-variant'>
+                      Filas a mostrar
+                    </span>
+                    <input
+                      type='number'
+                      min={1}
+                      value={simulacion.filas_a_mostrar}
+                      onChange={(e) => handleNumero('filas_a_mostrar', e)}
+                      className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                  </label>
+
+                  <label className='flex flex-col gap-gutter-xs'>
+                    <span className='font-label text-label-md text-light-on-surface-variant'>
+                      Fila desde
+                    </span>
+                    <input
+                      type='number'
+                      min={1}
+                      value={simulacion.fila_desde}
+                      onChange={(e) => handleNumero('fila_desde', e)}
+                      className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                  </label>
+                </div>
+              </div>
+            ) : (
+              <div className='flex flex-col gap-gutter-md'>
+                <TimeDurationInput
+                  label='Tiempo total a simular'
+                  value={simulacion.tiempo_simulacion ?? 12}
+                  includeSeconds
+                  icon='timer'
+                  required
+                  onChange={(val) =>
+                    onActualizarSimulacion('tiempo_simulacion', val)
+                  }
+                />
+
+                <div className='grid grid-cols-2 gap-gutter-md'>
+                  <label className='flex flex-col gap-gutter-xs'>
+                    <span className='font-label text-label-md text-light-on-surface-variant'>
+                      Filas a mostrar
+                    </span>
+                    <input
+                      type='number'
+                      min={1}
+                      value={simulacion.filas_a_mostrar}
+                      onChange={(e) => handleNumero('filas_a_mostrar', e)}
+                      className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                  </label>
+
+                  <label className='flex flex-col gap-gutter-xs'>
+                    <span className='font-label text-label-md text-light-on-surface-variant'>
+                      Desde hora
+                    </span>
+                    <input
+                      type='number'
+                      min={0}
+                      step='any'
+                      value={simulacion.hora_desde ?? 0}
+                      onChange={(e) => handleNumero('hora_desde', e)}
+                      className='w-full rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-md tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

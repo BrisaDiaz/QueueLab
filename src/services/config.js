@@ -39,7 +39,9 @@ export const SIMULACION_POR_DEFECTO = {
   cantidad_de_filas: 10000,
   filas_a_mostrar: 300,
   fila_desde: 1,
-  tipo_simulacion: 'fila',
+  tiempo_simulacion: 12,
+  hora_desde: 0,
+  tipo_simulacion: 'filas',
   unidad_tiempo: 'horas',
   capacidad_global_sistema: {
     habilitada: false,
