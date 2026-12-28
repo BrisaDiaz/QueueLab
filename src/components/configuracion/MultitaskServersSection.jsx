@@ -228,7 +228,7 @@ export default function MultitaskServersSection({
                         >
                           <div className='grid grid-cols-1 md:grid-cols-[1fr_130px_auto] gap-gutter-sm items-end'>
                             <label className='flex flex-col gap-1'>
-                              <span className='font-label text-label-sm text-light-on-surface-variant'>
+                              <span className='font-label text-label-md text-light-on-surface-variant'>
                                 Servicio
                               </span>
                               <select
@@ -259,7 +259,7 @@ export default function MultitaskServersSection({
                             </label>
 
                             <label className='flex flex-col gap-1'>
-                              <span className='font-label text-label-sm text-light-on-surface-variant'>
+                              <span className='font-label text-label-md text-light-on-surface-variant'>
                                 Prioridad (1 = máx.)
                               </span>
                               <input
@@ -302,9 +302,15 @@ export default function MultitaskServersSection({
                             <>
                               {srvObj.colas.length > 1 && (
                                 <div>
-                                  <span className='font-label text-label-sm text-light-on-surface-variant block mb-1'>
-                                    Colas habilitadas (vacío = atiende todas)
-                                  </span>
+                                  <div class='mb-1'>
+                                    <span class='font-label text-label-md text-light-on-surface-variant block '>
+                                      Colas habilitadas
+                                    </span>
+                                    <p class='font-body text-body-sm text-light-on-surface-variant'>
+                                      Si no marcás ninguna, atiende todas las
+                                      colas del servicio
+                                    </p>
+                                  </div>
                                   <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
                                     {srvObj.colas.map((cola) => (
                                       <label

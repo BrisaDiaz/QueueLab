@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { generarServicioKey } from '../../services/config';
-import { ICONOS_SERVICIOS_DISPONIBLES } from '../../utils/serviceUiConfig';
 import {
   crearServicioPorDefecto,
   validarServicio,

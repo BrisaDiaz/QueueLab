@@ -460,7 +460,7 @@ export default function InterruptionListEditor({
                             para suplencia.
                           </span>
                         ) : (
-                          <div className='w-full mt-1 max-h-36 overflow-y-auto rounded border border-light-outline-variant/60 bg-light-surface-container-lowest p-gutter-sm flex flex-wrap gap-x-gutter-lg gap-y-1.5'>
+                          <div className='w-full mt-1 flex flex-wrap gap-x-gutter-lg gap-y-1.5'>
                             {todosLosServidores
                               .filter(
                                 (srv) =>
@@ -512,7 +512,7 @@ export default function InterruptionListEditor({
                 {/* Segmentación parcial en modo POLIVALENTE */}
                 {modo === 'polivalente' && (
                   <div className='border-t border-light-outline-variant/60 pt-gutter-sm'>
-                    <div className='mb-2'>
+                    <div className='mb-1'>
                       <span className='font-label text-label-md text-light-on-surface-variant block '>
                         Servicios afectados por esta interrupción
                       </span>
