@@ -698,8 +698,6 @@ export const generarMetricasFinales = ({
       })
     );
 
-    console.log(srv.colasOriginales);
-
     const resumenServicio = {
       id: srv.id,
       nombre: srv.nombre,
