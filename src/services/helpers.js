@@ -394,6 +394,18 @@ export const generarPlantillaCabeceras = (config) => {
     );
     srvCols.push(crearGrupoCabecera('Colas', 'colas', colasCols));
 
+    if (
+      servicio.tipos_solicitud_habilitado &&
+      servicio.tipos_solicitud?.length > 0
+    ) {
+      srvCols.push(
+        crearGrupoCabecera('Solicitud', 'solicitud', [
+          crearColumna('RND', 'rnd_solicitud'),
+          crearColumna('Tipo', 'tipo_solicitud'),
+        ])
+      );
+    }
+
     const dedicados =
       servicio.servidores.modo === 'heterogeneo'
         ? servicio.servidores.heterogeneos.map((h, i) => ({
@@ -469,6 +481,7 @@ export const capturarInstantaneaFila = ({
   serviciosRuntime,
   polivalentesRuntime,
   llegadaActualPorServicio,
+  solicitudActualPorServicio,
   derivacionActualPorServicio,
 }) => {
   const fila = {
@@ -479,10 +492,13 @@ export const capturarInstantaneaFila = ({
 
   serviciosRuntime.forEach((srv) => {
     const lleg = llegadaActualPorServicio[srv.id];
+    const sol = solicitudActualPorServicio?.[srv.id];
     const bloqueServicio = {
       rnd: lleg?.rnd ?? null,
       tiempo_entre_llegada: lleg?.tiempo ?? null,
       proxima_llegada: srv.proximaLlegadaHora ?? null,
+      rnd_solicitud: sol?.rnd ?? null,
+      tipo_solicitud: sol?.nombre ?? null,
       atendidos: srv.atendidos,
       abandonos: srv.abandonos,
       rechazados: srv.rechazadosLocales + srv.rechazadosGlobales,

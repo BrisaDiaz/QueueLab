@@ -323,7 +323,7 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
           onClick={() =>
             onChangeDraft({
               ...draft,
-              tipos_solicitud_habilitado: draft.tipos_solicitud.length > 0,
+              tipos_solicitud_habilitado: true,
               tipos_solicitud: [
                 ...sols,
                 crearTipoSolicitudPorDefecto(sols.length),
@@ -396,12 +396,14 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
                 </div>
                 <button
                   type='button'
-                  onClick={() =>
+                  onClick={() => {
+                    const restantes = sols.filter((x) => x.id !== sol.id);
                     onChangeDraft({
                       ...draft,
-                      tipos_solicitud: sols.filter((x) => x.id !== sol.id),
-                    })
-                  }
+                      tipos_solicitud_habilitado: restantes.length > 0,
+                      tipos_solicitud: restantes,
+                    });
+                  }}
                   className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40'
                 >
                   <span className='material-symbols-outlined text-[18px]'>
@@ -500,41 +502,116 @@ export function ServidoresSubModule({
       </div>
 
       {modo === 'homogeneo' ? (
-        <div className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md grid grid-cols-1 md:grid-cols-[160px_1fr] gap-gutter-md items-start'>
-          <label className='flex flex-col gap-gutter-sm'>
-            <span className='font-label text-label-md text-light-on-surface-variant'>
-              Cantidad de servidores
-            </span>
-            <input
-              type='number'
-              min={1}
-              value={srv.cantidad}
-              onChange={(e) =>
-                onChangeDraft({
-                  ...draft,
-                  servidores: {
-                    ...srv,
-                    cantidad:
-                      e.target.value === '' ? '' : Number(e.target.value),
-                  },
-                })
-              }
-              className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
-            />
-          </label>
+        <div className='rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-md'>
+          <div className='grid grid-cols-1 md:grid-cols-[160px_1fr] gap-gutter-md items-start'>
+            <label className='flex flex-col gap-gutter-sm'>
+              <span className='font-label text-label-md text-light-on-surface-variant'>
+                Cantidad de servidores
+              </span>
+              <input
+                type='number'
+                min={1}
+                value={srv.cantidad}
+                onChange={(e) =>
+                  onChangeDraft({
+                    ...draft,
+                    servidores: {
+                      ...srv,
+                      cantidad:
+                        e.target.value === '' ? '' : Number(e.target.value),
+                    },
+                  })
+                }
+                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-mono text-mono-sm tabular-nums text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+              />
+            </label>
 
-          <DistributionFieldGroup
-            mostrarTasaEquivalente
-            label='Tiempo de atención por cliente'
-            value={srv.distribucion_atencion}
-            unidadTiempo={unidadTiempo}
-            onChange={(dist) =>
-              onChangeDraft({
-                ...draft,
-                servidores: { ...srv, distribucion_atencion: dist },
-              })
-            }
-          />
+            {!(
+              srv.usar_tiempo_por_solicitud &&
+              draft.tipos_solicitud_habilitado &&
+              (draft.tipos_solicitud || []).length > 0
+            ) && (
+              <DistributionFieldGroup
+                mostrarTasaEquivalente
+                label='Tiempo de atención por cliente'
+                value={srv.distribucion_atencion}
+                unidadTiempo={unidadTiempo}
+                onChange={(dist) =>
+                  onChangeDraft({
+                    ...draft,
+                    servidores: { ...srv, distribucion_atencion: dist },
+                  })
+                }
+              />
+            )}
+          </div>
+
+          {draft.tipos_solicitud_habilitado &&
+            (draft.tipos_solicitud || []).length > 0 && (
+              <>
+                <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-sm text-light-on-surface'>
+                  <input
+                    type='checkbox'
+                    checked={Boolean(srv.usar_tiempo_por_solicitud)}
+                    onChange={(e) => {
+                      const activar = e.target.checked;
+                      const nuevosTiempos = {
+                        ...(srv.tiempos_por_solicitud || {}),
+                      };
+                      if (activar) {
+                        draft.tipos_solicitud.forEach((sol) => {
+                          if (!nuevosTiempos[sol.id]) {
+                            nuevosTiempos[sol.id] = srv.distribucion_atencion;
+                          }
+                        });
+                      }
+                      onChangeDraft({
+                        ...draft,
+                        servidores: {
+                          ...srv,
+                          usar_tiempo_por_solicitud: activar,
+                          tiempos_por_solicitud: nuevosTiempos,
+                        },
+                      });
+                    }}
+                    className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                  />
+                  <span>
+                    Configurar tiempo de atención específico por tipo de
+                    solicitud
+                  </span>
+                </label>
+
+                {srv.usar_tiempo_por_solicitud && (
+                  <div className='flex flex-col gap-gutter-sm pl-gutter-md border-l-2 border-light-primary/30'>
+                    {draft.tipos_solicitud.map((sol) => (
+                      <DistributionFieldGroup
+                        key={sol.id}
+                        compact
+                        label={`Atención · ${sol.nombre}`}
+                        value={
+                          srv.tiempos_por_solicitud?.[sol.id] ||
+                          srv.distribucion_atencion
+                        }
+                        unidadTiempo={unidadTiempo}
+                        onChange={(dist) =>
+                          onChangeDraft({
+                            ...draft,
+                            servidores: {
+                              ...srv,
+                              tiempos_por_solicitud: {
+                                ...(srv.tiempos_por_solicitud || {}),
+                                [sol.id]: dist,
+                              },
+                            },
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
         </div>
       ) : (
         <div className='flex flex-col gap-gutter-md'>

@@ -112,8 +112,11 @@ const construirMundoSimulacion = (config) => {
               colasAsignadasIds: new Set(),
               tiposSolicitudRequeridos: false,
               tiposSolicitudIds: new Set(),
-              usarTiempoPorSolicitud: false,
-              tiemposPorSolicitud: {},
+              usarTiempoPorSolicitud: Boolean(
+                srvDef.servidores?.usar_tiempo_por_solicitud
+              ),
+              tiemposPorSolicitud:
+                srvDef.servidores?.tiempos_por_solicitud || {},
               distribucionAtencion: distribucionDefault,
               tiempoOcupado: 0,
               tiempoOcioso: 0,
@@ -236,6 +239,7 @@ const construirMundoSimulacion = (config) => {
       return clienteSeq;
     },
     llegadaActualPorServicio: {},
+    solicitudActualPorServicio: {},
     derivacionActualPorServicio: {},
     interrupcionesActivasMeta: {},
     instInterrupcionSeq: 0,
@@ -301,6 +305,17 @@ const iniciarAtencionEnRecurso = (
     cliente.esperoEnCola = false;
   } else if (!cliente.esperoEnCola && tiempoRemanente === null) {
     cola.esperaMinima = 0;
+  }
+
+  if (
+    tiempoRemanente === null &&
+    srvRuntime.tipos_solicitud_habilitado &&
+    srvRuntime.tipos_solicitud?.length > 0
+  ) {
+    mundo.solicitudActualPorServicio[srvRuntime.id] = {
+      rnd: cliente.rndSolicitud ?? null,
+      nombre: cliente.tipoSolicitudNombre || 'Estándar',
+    };
   }
 
   let duracion = tiempoRemanente;
@@ -655,15 +670,16 @@ const ingresarClienteAServicio = (
   // 2. Determinar tipo de solicitud (independiente de la cola, regla §4)
   let tipoSolicitudId = null;
   let tipoSolicitudNombre = 'Estándar';
+  let rndSolicitud = null;
   if (
     srvRuntime.tipos_solicitud_habilitado &&
     srvRuntime.tipos_solicitud?.length > 0
   ) {
-    const rndSol = generarAleatorio();
+    rndSolicitud = generarAleatorio();
     const sol = seleccionarPorPorcentaje(
       srvRuntime.tipos_solicitud,
       'porcentaje',
-      rndSol
+      rndSolicitud
     );
     if (sol) {
       tipoSolicitudId = sol.id;
@@ -678,6 +694,7 @@ const ingresarClienteAServicio = (
         colaId: cola.id,
         tipoSolicitudId,
         tipoSolicitudNombre,
+        rndSolicitud,
         horaIngresoCola: reloj,
         esperoEnCola: false,
         esDisconforme: false,
@@ -689,6 +706,7 @@ const ingresarClienteAServicio = (
         colaId: cola.id,
         tipoSolicitudId,
         tipoSolicitudNombre,
+        rndSolicitud,
         horaIngresoSistema: reloj,
         horaIngresoCola: reloj,
         esperoEnCola: false,
@@ -1401,6 +1419,7 @@ export const gestorSimulacion = (config) => {
         serviciosRuntime: mundo.serviciosRuntime,
         polivalentesRuntime: mundo.polivalentesRuntime,
         llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+        solicitudActualPorServicio: mundo.solicitudActualPorServicio,
         derivacionActualPorServicio: mundo.derivacionActualPorServicio,
       })
     );
@@ -1422,6 +1441,7 @@ export const gestorSimulacion = (config) => {
     acumularTiemposMundo(mundo, ev.hora, relojActual);
     relojActual = ev.hora;
     mundo.llegadaActualPorServicio = {};
+    mundo.solicitudActualPorServicio = {};
     mundo.derivacionActualPorServicio = {};
 
     if (ev.tipo === 'llegada_cliente') {
@@ -1532,6 +1552,7 @@ export const gestorSimulacion = (config) => {
       serviciosRuntime: mundo.serviciosRuntime,
       polivalentesRuntime: mundo.polivalentesRuntime,
       llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+      solicitudActualPorServicio: mundo.solicitudActualPorServicio,
       derivacionActualPorServicio: mundo.derivacionActualPorServicio,
     });
 

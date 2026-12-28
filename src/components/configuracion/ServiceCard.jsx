@@ -192,10 +192,13 @@ export default function ServiceCard({
                 {cantidadDedicados > 1 ? 's' : ''}
               </span>
               <span className='font-mono text-mono-sm text-light-on-surface-variant'>
-                {formatearResumenDistribucion(
-                  srv.distribucion_atencion,
-                  sufijoTiempo,
-                )}
+                {srv.usar_tiempo_por_solicitud &&
+                servicio.tipos_solicitud_habilitado
+                  ? 'Tiempo por solicitud'
+                  : formatearResumenDistribucion(
+                      srv.distribucion_atencion,
+                      sufijoTiempo,
+                    )}
               </span>
             </div>
           ) : (

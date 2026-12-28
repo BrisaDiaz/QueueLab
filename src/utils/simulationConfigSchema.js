@@ -162,6 +162,8 @@ export const crearServicioPorDefecto = (
         0.1,
         unidadTiempo,
       ),
+      usar_tiempo_por_solicitud: false,
+      tiempos_por_solicitud: {},
       heterogeneos: [],
     },
     interrupciones: [],
@@ -370,6 +372,15 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
     : [];
 
   const srvObj = servicio.servidores || {};
+  const tiemposHomogeneoNormalizados = {};
+  if (
+    srvObj.tiempos_por_solicitud &&
+    typeof srvObj.tiempos_por_solicitud === 'object'
+  ) {
+    Object.entries(srvObj.tiempos_por_solicitud).forEach(([solId, dist]) => {
+      tiemposHomogeneoNormalizados[solId] = normalizarDistribucion(dist, 0.1);
+    });
+  }
   const heterogeneos = Array.isArray(srvObj.heterogeneos)
     ? srvObj.heterogeneos.map((h, idx) => {
         const tiemposNormalizados = {};
@@ -433,7 +444,8 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
     llegadas: normalizarDistribucion(servicio.llegadas, 0.1),
     prioridad_preemptiva: Boolean(servicio.prioridad_preemptiva),
     colas,
-    tipos_solicitud_habilitado: Boolean(servicio.tipos_solicitud_habilitado),
+    tipos_solicitud_habilitado:
+      Boolean(servicio.tipos_solicitud_habilitado) || tiposSolicitud.length > 0,
     tipos_solicitud: tiposSolicitud,
     servidores: {
       modo: srvObj.modo === 'heterogeneo' ? 'heterogeneo' : 'homogeneo',
@@ -445,6 +457,8 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
         srvObj.distribucion_atencion,
         0.1,
       ),
+      usar_tiempo_por_solicitud: Boolean(srvObj.usar_tiempo_por_solicitud),
+      tiempos_por_solicitud: tiemposHomogeneoNormalizados,
       heterogeneos,
     },
     interrupciones,
@@ -747,6 +761,11 @@ export const convertirServicioUnidad = (servicio, desde, hacia) => {
         servicio.servidores?.distribucion_atencion,
         desde,
         hacia
+      ),
+      tiempos_por_solicitud: Object.fromEntries(
+        Object.entries(servicio.servidores?.tiempos_por_solicitud || {}).map(
+          ([k, dist]) => [k, convertirDistribucionUnidad(dist, desde, hacia)]
+        )
       ),
       heterogeneos: (servicio.servidores?.heterogeneos || []).map((h) => {
         const tiemposConv = {};
@@ -1058,8 +1077,23 @@ export const validarServicio = (
     if (Number.isNaN(cant) || cant < 1) {
       errores.push('La cantidad de servidores debe ser al menos 1.');
     }
-    const errAt = validarDistribucion(srv.distribucion_atencion);
-    if (errAt) errores.push(`Atención: ${errAt}`);
+    if (
+      srv.usar_tiempo_por_solicitud &&
+      servicio.tipos_solicitud_habilitado &&
+      (servicio.tipos_solicitud || []).length > 0
+    ) {
+      servicio.tipos_solicitud.forEach((sol) => {
+        const distSol =
+          srv.tiempos_por_solicitud?.[sol.id] || srv.distribucion_atencion;
+        const errSol = validarDistribucion(distSol);
+        if (errSol) {
+          errores.push(`Atención (${sol.nombre}): ${errSol}`);
+        }
+      });
+    } else {
+      const errAt = validarDistribucion(srv.distribucion_atencion);
+      if (errAt) errores.push(`Atención: ${errAt}`);
+    }
   } else {
     const hets = srv.heterogeneos || [];
     if (hets.length === 0) {
