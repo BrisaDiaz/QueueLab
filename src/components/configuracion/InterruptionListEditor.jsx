@@ -365,12 +365,20 @@ export default function InterruptionListEditor({
                   </div>
                 )}
 
-                {item.duracion_tipo === 'permanente' && (
-                  <p className='font-body text-body-sm text-on-warning-container bg-warning-container rounded px-gutter-sm py-1.5'>
-                    Interrupción permanente: al dispararse, el servidor queda
-                    fuera de servicio hasta finalizar la corrida.
-                  </p>
-                )}
+                {item.duracion_tipo === 'permanente' &&
+                  (modo === 'global' ? (
+                    <p className='font-body text-body-sm text-on-warning-container bg-warning-container rounded px-gutter-sm py-1.5'>
+                      Interrupción permanente: al dispararse, el o los servicios
+                      seleccionados quedan fuera de servicio hasta finalizar la
+                      corrida.
+                    </p>
+                  ) : (
+                    <p className='font-body text-body-sm text-on-warning-container bg-warning-container rounded px-gutter-sm py-1.5'>
+                      Interrupción permanente: al dispararse, el o los
+                      servidores seleccionados quedan fuera de servicio hasta
+                      finalizar la corrida.
+                    </p>
+                  ))}
 
                 {/* Segmentación de servidores en modo LOCAL */}
                 {modo === 'local' && (

@@ -150,6 +150,9 @@ const construirMundoSimulacion = (config) => {
       ...srvDef,
       tieneLlegadasDirectas: srvDef.llegadas?.distribucion !== 'ninguna',
       proximaLlegadaHora: null,
+      eventoProximaLlegada: null,
+      cerradoPermanentemente: false,
+      instanteInterrupcionPermanente: null,
       distribucionDefault,
       colasOriginales,
       colasOrdenadas,
@@ -419,7 +422,7 @@ const despacharPolivalenteLibre = (mundo, pol, reloj) => {
     const { servicioId, esSuplente } = candidatos[i];
     if (pol.serviciosAusentes.has(servicioId)) continue;
     const srvRuntime = mundo.serviciosPorId[servicioId];
-    if (!srvRuntime) continue;
+    if (!srvRuntime || srvRuntime.cerradoPermanentemente) continue;
     if (!servicioTieneClienteCompatibleParaPolivalente(srvRuntime, pol)) {
       continue;
     }
@@ -465,7 +468,8 @@ const intentarDespacharPolivalenteHaciaServicio = (
   if (
     pol.estado !== 'libre' ||
     pol.bloqueos.size > 0 ||
-    pol.serviciosAusentes.has(srvRuntime.id)
+    pol.serviciosAusentes.has(srvRuntime.id) ||
+    srvRuntime.cerradoPermanentemente
   ) {
     return false;
   }
@@ -565,7 +569,7 @@ const reanudarOAtenderEnDedicado = (mundo, srv, reloj) => {
   }
 
   // Buscar cliente compatible en el servicio propio
-  if (propioSrv) {
+  if (propioSrv && !propioSrv.cerradoPermanentemente) {
     const matchPropio = extraerClienteCompatible(propioSrv, srv, false);
     if (matchPropio) {
       iniciarAtencionEnRecurso(
@@ -584,7 +588,7 @@ const reanudarOAtenderEnDedicado = (mundo, srv, reloj) => {
   for (let i = 0; i < srv.suplenciasActivas.length; i += 1) {
     const sup = srv.suplenciasActivas[i];
     const srvAjeno = mundo.serviciosPorId[sup.servicioId];
-    if (!srvAjeno) continue;
+    if (!srvAjeno || srvAjeno.cerradoPermanentemente) continue;
     const matchSup = extraerClienteCompatible(srvAjeno, srv, true);
     if (matchSup) {
       iniciarAtencionEnRecurso(
@@ -879,7 +883,7 @@ const procesarFinAtencionGeneral = (mundo, ev, reloj) => {
       acum += Number(der.probabilidad) || 0;
       if (probPct <= acum && der.servicio_destino_id) {
         const srvDestino = mundo.serviciosPorId[der.servicio_destino_id];
-        if (srvDestino) {
+        if (srvDestino && !srvDestino.cerradoPermanentemente) {
           derivado = true;
           mundo.derivacionActualPorServicio[srvRuntime.id] = srvDestino.nombre;
           ingresarClienteAServicio(mundo, srvDestino, reloj, {
@@ -942,25 +946,35 @@ const aplicarBloqueoAServidor = (
       recurso.serviciosAusentes.has(a.servicio_id)
     );
     if (!todosAusentes) {
-      // Si está en tránsito justo hacia un servicio ausente, pausar tránsito
+      // Si está en tránsito justo hacia un servicio ausente, cancelar o pausar tránsito
       if (
         recurso.estado === 'en_transito' &&
         recurso.serviciosAusentes.has(recurso.trasladoDestinoId)
       ) {
         cancelarEvento(recurso.eventoFinTraslado);
-        recurso.tiempoTransitoRemanente = Math.max(
-          MIN_TIEMPO_POSITIVO,
-          (recurso.finEventoHora ?? reloj) - reloj
-        );
-        recurso.estadoPrevio = 'en_transito';
-        recurso.estado = 'ausente';
-        recurso.finEventoHora = esPermanente ? Infinity : finHora;
-        recurso.bloqueos.add(instId);
+        recurso.eventoFinTraslado = null;
+        if (esPermanente) {
+          recurso.trasladoDestinoId = null;
+          recurso.trasladoDestinoNombre = null;
+          recurso.tiempoTransitoRemanente = 0;
+          recurso.finEventoHora = null;
+          recurso.estado = 'libre';
+          despacharPolivalenteLibre(mundo, recurso, reloj);
+        } else {
+          recurso.tiempoTransitoRemanente = Math.max(
+            MIN_TIEMPO_POSITIVO,
+            (recurso.finEventoHora ?? reloj) - reloj
+          );
+          recurso.estadoPrevio = 'en_transito';
+          recurso.estado = 'ausente';
+          recurso.finEventoHora = finHora;
+          recurso.bloqueos.add(instId);
+        }
       } else if (
         recurso.estado === 'ocupado' &&
         recurso.serviciosAusentes.has(recurso.servicioActualId)
       ) {
-        if (esPreemptiva || esPermanente) {
+        if (esPreemptiva) {
           pausarClienteEnOnHold(recurso, reloj);
           recurso.estado = 'libre';
           despacharPolivalenteLibre(mundo, recurso, reloj);
@@ -987,7 +1001,7 @@ const aplicarBloqueoAServidor = (
     return;
   }
 
-  if (recurso.estado === 'ocupado' && !esPreemptiva && !esPermanente) {
+  if (recurso.estado === 'ocupado' && !esPreemptiva) {
     recurso.bloqueosPendientes.push({ instId, finHora, esPermanente });
     return;
   }
@@ -1118,6 +1132,38 @@ const procesarInicioInterrupcion = (mundo, ev, reloj) => {
         : (def.servicios_ids || [])
             .map((id) => mundo.serviciosPorId[id])
             .filter(Boolean);
+
+    if (esPermanente) {
+      const serviciosCerradosIds = new Set(serviciosObjetivo.map((s) => s.id));
+      serviciosObjetivo.forEach((srv) => {
+        srv.cerradoPermanentemente = true;
+        if (srv.instanteInterrupcionPermanente === null) {
+          srv.instanteInterrupcionPermanente = reloj;
+        }
+        // Interrumpir toda llegada directa programada al servicio
+        if (srv.eventoProximaLlegada) {
+          cancelarEvento(srv.eventoProximaLlegada);
+          srv.eventoProximaLlegada = null;
+        }
+        srv.proximaLlegadaHora = null;
+
+        // Mantener clientes en cola para registrar estado final, cancelando sus temporizadores
+        srv.colasOriginales.forEach((cola) => {
+          cola.clientes.forEach((cliente) => {
+            cancelarTimersDeCliente(cliente);
+          });
+        });
+      });
+
+      // Remover suplencias activas hacia los servicios cerrados permanentemente
+      Object.values(mundo.servidoresPorId).forEach((rec) => {
+        if (rec.suplenciasActivas?.length > 0) {
+          rec.suplenciasActivas = rec.suplenciasActivas.filter(
+            (sup) => !serviciosCerradosIds.has(sup.servicioId)
+          );
+        }
+      });
+    }
 
     serviciosObjetivo.forEach((srv) => {
       srv.servidoresDedicados.forEach((d) => {
@@ -1289,7 +1335,7 @@ export const gestorSimulacion = (config) => {
       const hora = Math.max(MIN_TIEMPO_POSITIVO, value);
       srv.proximaLlegadaHora = hora;
       mundo.llegadaActualPorServicio[srv.id] = { rnd, tiempo: hora };
-      programarEvento(mundo.agenda, {
+      srv.eventoProximaLlegada = programarEvento(mundo.agenda, {
         tipo: 'llegada_cliente',
         hora,
         nombre: `llegada_${srv.key}`,
@@ -1380,12 +1426,12 @@ export const gestorSimulacion = (config) => {
 
     if (ev.tipo === 'llegada_cliente') {
       const srv = mundo.serviciosPorId[ev.servicioId];
-      if (srv) {
+      if (srv && !srv.cerradoPermanentemente) {
         const { value, rnd } = generarTiempoContinuo(srv.llegadas);
         const dt = Math.max(MIN_TIEMPO_POSITIVO, value);
         srv.proximaLlegadaHora = relojActual + dt;
         mundo.llegadaActualPorServicio[srv.id] = { rnd, tiempo: dt };
-        programarEvento(mundo.agenda, {
+        srv.eventoProximaLlegada = programarEvento(mundo.agenda, {
           tipo: 'llegada_cliente',
           hora: relojActual + dt,
           nombre: `llegada_${srv.key}`,

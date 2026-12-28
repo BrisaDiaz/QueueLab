@@ -26,7 +26,7 @@ export default function GlobalInterruptionsSection({
                   id='global-interruptions-title'
                   className='font-title text-title-md text-light-on-surface'
                 >
-                  Interrupciones Globales del Sistema{' '}
+                  Interrupciones Globales
                   <span className='ml-1 px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-mono text-label-md'>
                     {interrupcionesGlobales.length}
                   </span>

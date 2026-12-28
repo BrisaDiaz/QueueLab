@@ -604,9 +604,10 @@ export const generarMetricasFinales = ({
   };
 
   serviciosRuntime.forEach((srv) => {
+    const horaCorteEspera = srv.instanteInterrupcionPermanente ?? relojFinal;
     const colasMetricas = srv.colasOriginales.map((cola) => {
       const esperaRestante = cola.clientes.reduce(
-        (acc, cl) => acc + Math.max(0, relojFinal - cl.horaIngresoCola),
+        (acc, cl) => acc + Math.max(0, horaCorteEspera - cl.horaIngresoCola),
         0
       );
       const totalQueEsperaron = cola.ingresosACola + cola.atendidosDirectos;
@@ -669,7 +670,7 @@ export const generarMetricasFinales = ({
         acc +
         c.esperaAcumulada +
         c.clientes.reduce(
-          (s, cl) => s + Math.max(0, relojFinal - cl.horaIngresoCola),
+          (s, cl) => s + Math.max(0, horaCorteEspera - cl.horaIngresoCola),
           0
         ),
       0
