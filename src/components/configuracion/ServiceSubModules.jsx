@@ -648,8 +648,7 @@ export function ServidoresSubModule({
                 draft.tipos_solicitud.length > 0 && (
                   <div className='flex flex-col gap-1'>
                     <span className='font-label text-label-sm text-light-on-surface-variant'>
-                      Tipos de solicitud habilitados (evita bloqueo Head-of-Line
-                      saltando clientes incompatibles):
+                      Solicitudes que atiende:
                     </span>
                     <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
                       {draft.tipos_solicitud.map((sol) => (
@@ -677,10 +676,18 @@ export function ServidoresSubModule({
                       ))}
                     </div>
 
-                    <label className='inline-flex items-center gap-2 mt-1 cursor-pointer font-label text-label-sm text-light-on-surface'>
+                    <label
+                      className={`inline-flex items-center gap-2 mt-1 ${h.tipos_solicitud_habilitados_ids.length === 0 ? 'cursor-not-allowed' : 'cursor-pointer'} font-label text-label-sm text-light-on-surface`}
+                    >
                       <input
                         type='checkbox'
-                        checked={Boolean(h.usar_tiempo_por_solicitud)}
+                        disabled={
+                          h.tipos_solicitud_habilitados_ids.length === 0
+                        }
+                        checked={
+                          Boolean(h.usar_tiempo_por_solicitud) &&
+                          h.tipos_solicitud_habilitados_ids.length !== 0
+                        }
                         onChange={(e) =>
                           actualizarHet(h.id, {
                             usar_tiempo_por_solicitud: e.target.checked,
@@ -688,7 +695,10 @@ export function ServidoresSubModule({
                         }
                         className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
                       />
-                      <span>Tiempo de atención propio por solicitud</span>
+                      <span>
+                        Configurar tiempo de atención específico por tipo de
+                        solicitud
+                      </span>
                     </label>
                   </div>
                 )}

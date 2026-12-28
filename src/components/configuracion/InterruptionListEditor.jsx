@@ -512,15 +512,9 @@ export default function InterruptionListEditor({
                 {/* Segmentación parcial en modo POLIVALENTE */}
                 {modo === 'polivalente' && (
                   <div className='border-t border-light-outline-variant/60 pt-gutter-sm'>
-                    <div className='mb-1'>
-                      <span className='font-label text-label-md text-light-on-surface-variant block '>
-                        Servicios afectados por esta interrupción
-                      </span>
-                      <p className='font-body text-body-sm text-light-on-surface-variant'>
-                        Si no marcás ninguno, aplica a todos los servicios
-                        asignados al polivalente
-                      </p>
-                    </div>
+                    <span className='font-label text-label-md text-light-on-surface-variant block mb-1'>
+                      Servicios afectados por esta interrupción (vacío = todos)
+                    </span>
                     {serviciosAsignadosPolivalente.length === 0 ? (
                       <span className='font-body text-body-sm text-light-on-surface-variant italic'>
                         Asigna al menos un servicio al polivalente para

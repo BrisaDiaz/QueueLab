@@ -302,15 +302,9 @@ export default function MultitaskServersSection({
                             <>
                               {srvObj.colas.length > 1 && (
                                 <div>
-                                  <div class='mb-1'>
-                                    <span class='font-label text-label-md text-light-on-surface-variant block '>
-                                      Colas habilitadas
-                                    </span>
-                                    <p class='font-body text-body-sm text-light-on-surface-variant'>
-                                      Si no marcás ninguna, atiende todas las
-                                      colas del servicio
-                                    </p>
-                                  </div>
+                                  <span class='font-label text-label-md text-light-on-surface-variant block mb-1'>
+                                    Colas que atiende (vacío = todas)
+                                  </span>
                                   <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
                                     {srvObj.colas.map((cola) => (
                                       <label
@@ -342,7 +336,7 @@ export default function MultitaskServersSection({
                               {srvObj.tipos_solicitud_habilitado &&
                                 srvObj.tipos_solicitud.length > 0 && (
                                   <div className='flex flex-col gap-gutter-xs'>
-                                    <span className='font-label text-label-sm text-light-on-surface-variant'>
+                                    <span class='font-label text-label-md text-light-on-surface-variant block '>
                                       Solicitudes que atiende (vacío = todas)
                                     </span>
                                     <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
