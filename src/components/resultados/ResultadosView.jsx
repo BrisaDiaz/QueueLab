@@ -642,11 +642,11 @@ export default function ResultadosView({
           >
             Rendimiento de Servidores Polivalentes
           </h2>
-          <div className='grid grid-cols-1 md:grid-cols-2 gap-gutter-lg'>
+          <div className='columns-1 md:columns-2 gap-gutter-lg'>
             {polivalentes.map((pol) => (
               <article
                 key={pol.id}
-                className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-md'
+                className='break-inside-avoid mb-gutter-lg bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-md'
               >
                 <div className='flex items-center justify-between gap-2'>
                   <h3 className='font-title text-title-md text-light-on-surface'>
@@ -744,12 +744,14 @@ export default function ResultadosView({
         >
           Métricas por Servicio ({listaServicios.length})
         </h2>
-        <div className='grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg'>
+        <div className='columns-1 lg:columns-2 gap-gutter-lg'>
           {listaServicios.map((srv) => (
-            <ServiceResultsCard
+            <div
               key={srv.id}
-              servicio={srv}
-            />
+              className='break-inside-avoid mb-gutter-lg'
+            >
+              <ServiceResultsCard servicio={srv} />
+            </div>
           ))}
         </div>
       </section>
