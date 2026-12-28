@@ -1239,13 +1239,27 @@ export const validarPolivalente = (polivalente, servicios = []) => {
       return;
     }
     if (
+      srvDestino.colas.length > 1 &&
+      (!asig.colas_ids || asig.colas_ids.length === 0)
+    ) {
+      errores.push(
+        `${etiqueta} → ${srvDestino.nombre}: selecciona al menos una cola.`
+      );
+    }
+    if (
+      srvDestino.tipos_solicitud_habilitado &&
+      srvDestino.tipos_solicitud.length > 0 &&
+      (!asig.tipos_solicitud_ids || asig.tipos_solicitud_ids.length === 0)
+    ) {
+      errores.push(
+        `${etiqueta} → ${srvDestino.nombre}: selecciona al menos un tipo de solicitud.`
+      );
+    }
+    if (
       asig.usar_tiempo_por_solicitud &&
       srvDestino.tipos_solicitud_habilitado
     ) {
-      const solIds =
-        asig.tipos_solicitud_ids?.length > 0
-          ? asig.tipos_solicitud_ids
-          : srvDestino.tipos_solicitud.map((s) => s.id);
+      const solIds = asig.tipos_solicitud_ids || [];
       solIds.forEach((solId) => {
         const dist = asig.tiempos_por_solicitud?.[solId];
         const err = validarDistribucion(dist);
@@ -1478,6 +1492,27 @@ export const serializarConfigParaSimulacion = (
     capRaw !== null &&
     capRaw !== undefined;
 
+  const polivalentesListos = convertida.servidoresPolivalentes
+    .filter((p) => p.activo !== false)
+    .map((pol) => ({
+      ...pol,
+      asignaciones: (pol.asignaciones || []).map((asig) => {
+        const srvDestino = serviciosListos.find(
+          (s) => s.id === asig.servicio_id
+        );
+        const colasIds =
+          asig.colas_ids?.length > 0
+            ? asig.colas_ids
+            : srvDestino && srvDestino.colas.length === 1
+              ? [srvDestino.colas[0].id]
+              : [];
+        return {
+          ...asig,
+          colas_ids: colasIds,
+        };
+      }),
+    }));
+
   return {
     simulacion: {
       ...simNorm,
@@ -1495,9 +1530,7 @@ export const serializarConfigParaSimulacion = (
         : Infinity,
     },
     servicios: serviciosListos,
-    servidores_polivalentes: convertida.servidoresPolivalentes.filter(
-      (p) => p.activo !== false
-    ),
+    servidores_polivalentes: polivalentesListos,
     interrupciones_globales: convertida.interrupcionesGlobales,
   };
 };

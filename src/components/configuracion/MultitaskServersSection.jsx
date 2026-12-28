@@ -198,6 +198,14 @@ export default function MultitaskServersSection({
                               siguiente.id,
                               unidadTiempo,
                               pol.asignaciones.length + 1,
+                              {
+                                colas_ids: (siguiente.colas || []).map(
+                                  (c) => c.id,
+                                ),
+                                tipos_solicitud_ids: (
+                                  siguiente.tipos_solicitud || []
+                                ).map((s) => s.id),
+                              },
                             ),
                           ],
                         });
@@ -233,15 +241,22 @@ export default function MultitaskServersSection({
                               </span>
                               <select
                                 value={asig.servicio_id}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const nuevoSrv = servicios.find(
+                                    (s) => s.id === e.target.value,
+                                  );
                                   updateAsig({
                                     ...asig,
                                     servicio_id: e.target.value,
-                                    colas_ids: [],
-                                    tipos_solicitud_ids: [],
+                                    colas_ids: (nuevoSrv?.colas || []).map(
+                                      (c) => c.id,
+                                    ),
+                                    tipos_solicitud_ids: (
+                                      nuevoSrv?.tipos_solicitud || []
+                                    ).map((s) => s.id),
                                     tiempos_por_solicitud: {},
-                                  })
-                                }
+                                  });
+                                }}
                                 className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
                               >
                                 <option value=''>
@@ -302,8 +317,8 @@ export default function MultitaskServersSection({
                             <>
                               {srvObj.colas.length > 1 && (
                                 <div>
-                                  <span class='font-label text-label-md text-light-on-surface-variant block mb-1'>
-                                    Colas que atiende (vacío = todas)
+                                  <span className='font-label text-label-md text-light-on-surface-variant block mb-1'>
+                                    Colas que atiende:
                                   </span>
                                   <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
                                     {srvObj.colas.map((cola) => (
@@ -330,14 +345,19 @@ export default function MultitaskServersSection({
                                       </label>
                                     ))}
                                   </div>
+                                  {(asig.colas_ids || []).length === 0 && (
+                                    <p className='font-body text-body-sm text-light-error mt-1'>
+                                      Selecciona al menos una cola.
+                                    </p>
+                                  )}
                                 </div>
                               )}
 
                               {srvObj.tipos_solicitud_habilitado &&
                                 srvObj.tipos_solicitud.length > 0 && (
                                   <div className='flex flex-col gap-gutter-xs'>
-                                    <span class='font-label text-label-md text-light-on-surface-variant block '>
-                                      Solicitudes que atiende (vacío = todas)
+                                    <span className='font-label text-label-md text-light-on-surface-variant block'>
+                                      Solicitudes que atiende:
                                     </span>
                                     <div className='flex flex-wrap gap-x-gutter-lg gap-y-1'>
                                       {srvObj.tipos_solicitud.map((sol) => (
@@ -364,13 +384,30 @@ export default function MultitaskServersSection({
                                         </label>
                                       ))}
                                     </div>
+                                    {(asig.tipos_solicitud_ids || []).length ===
+                                      0 && (
+                                      <p className='font-body text-body-sm text-light-error'>
+                                        Selecciona al menos un tipo de
+                                        solicitud.
+                                      </p>
+                                    )}
 
-                                    <label className='inline-flex items-center gap-2 mt-1 cursor-pointer font-label text-label-sm text-light-on-surface'>
+                                    <label
+                                      className={`inline-flex items-center gap-2 mt-1 ${(asig.tipos_solicitud_ids || []).length === 0 ? 'cursor-not-allowed' : 'cursor-pointer'} font-label text-label-sm text-light-on-surface`}
+                                    >
                                       <input
                                         type='checkbox'
-                                        checked={Boolean(
-                                          asig.usar_tiempo_por_solicitud,
-                                        )}
+                                        disabled={
+                                          (asig.tipos_solicitud_ids || [])
+                                            .length === 0
+                                        }
+                                        checked={
+                                          Boolean(
+                                            asig.usar_tiempo_por_solicitud,
+                                          ) &&
+                                          (asig.tipos_solicitud_ids || [])
+                                            .length > 0
+                                        }
                                         onChange={(e) =>
                                           updateAsig({
                                             ...asig,
@@ -389,35 +426,38 @@ export default function MultitaskServersSection({
                                 )}
 
                               {asig.usar_tiempo_por_solicitud &&
-                              srvObj.tipos_solicitud_habilitado ? (
+                              srvObj.tipos_solicitud_habilitado &&
+                              (asig.tipos_solicitud_ids || []).length > 0 ? (
                                 <div className='flex flex-col gap-gutter-sm pl-gutter-md border-l-2 border-light-primary/30'>
-                                  {(asig.tipos_solicitud_ids?.length > 0
-                                    ? srvObj.tipos_solicitud.filter((s) =>
-                                        asig.tipos_solicitud_ids.includes(s.id),
-                                      )
-                                    : srvObj.tipos_solicitud
-                                  ).map((sol) => (
-                                    <DistributionFieldGroup
-                                      key={sol.id}
-                                      compact
-                                      label={`Atención · ${sol.nombre}`}
-                                      value={
-                                        asig.tiempos_por_solicitud?.[sol.id] ||
-                                        asig.distribucion_atencion
-                                      }
-                                      unidadTiempo={unidadTiempo}
-                                      onChange={(dist) =>
-                                        updateAsig({
-                                          ...asig,
-                                          tiempos_por_solicitud: {
-                                            ...(asig.tiempos_por_solicitud ||
-                                              {}),
-                                            [sol.id]: dist,
-                                          },
-                                        })
-                                      }
-                                    />
-                                  ))}
+                                  {srvObj.tipos_solicitud
+                                    .filter((s) =>
+                                      (asig.tipos_solicitud_ids || []).includes(
+                                        s.id,
+                                      ),
+                                    )
+                                    .map((sol) => (
+                                      <DistributionFieldGroup
+                                        key={sol.id}
+                                        compact
+                                        label={`Atención · ${sol.nombre}`}
+                                        value={
+                                          asig.tiempos_por_solicitud?.[
+                                            sol.id
+                                          ] || asig.distribucion_atencion
+                                        }
+                                        unidadTiempo={unidadTiempo}
+                                        onChange={(dist) =>
+                                          updateAsig({
+                                            ...asig,
+                                            tiempos_por_solicitud: {
+                                              ...(asig.tiempos_por_solicitud ||
+                                                {}),
+                                              [sol.id]: dist,
+                                            },
+                                          })
+                                        }
+                                      />
+                                    ))}
                                 </div>
                               ) : (
                                 <DistributionFieldGroup

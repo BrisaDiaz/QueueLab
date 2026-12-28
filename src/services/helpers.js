@@ -183,14 +183,10 @@ export const polivalentePuedeAtender = (
   const asig = polRuntime.asignacionesPorServicio[servicioId];
   if (!asig) return false;
 
-  if (asig.colasIds.size > 0 && !asig.colasIds.has(colaId)) {
+  if (!asig.colasIds.has(colaId)) {
     return false;
   }
-  if (
-    tipoSolicitudId &&
-    asig.tiposSolicitudIds.size > 0 &&
-    !asig.tiposSolicitudIds.has(tipoSolicitudId)
-  ) {
+  if (tipoSolicitudId && !asig.tiposSolicitudIds.has(tipoSolicitudId)) {
     return false;
   }
   return true;
@@ -214,9 +210,7 @@ export const resolverDistribucionAtencion = (
     const asig = recursoRuntime.asignacionesPorServicio[servicioRuntime.id];
     if (asig) {
       const tieneSolConfigurada =
-        !tipoSolicitudId ||
-        asig.tiposSolicitudIds.size === 0 ||
-        asig.tiposSolicitudIds.has(tipoSolicitudId);
+        !tipoSolicitudId || asig.tiposSolicitudIds.has(tipoSolicitudId);
 
       if (tieneSolConfigurada) {
         if (
