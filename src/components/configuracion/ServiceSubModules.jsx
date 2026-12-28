@@ -323,6 +323,7 @@ export function SolicitudesSubModule({ draft, onChangeDraft }) {
           onClick={() =>
             onChangeDraft({
               ...draft,
+              tipos_solicitud_habilitado: draft.tipos_solicitud.length > 0,
               tipos_solicitud: [
                 ...sols,
                 crearTipoSolicitudPorDefecto(sols.length),
