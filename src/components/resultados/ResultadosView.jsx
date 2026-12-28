@@ -646,88 +646,117 @@ export default function ResultadosView({
             {polivalentes.map((pol) => (
               <article
                 key={pol.id}
-                className='break-inside-avoid mb-gutter-lg bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-md'
+                className='break-inside-avoid mb-gutter-lg bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-lg'
               >
-                <div className='flex items-center justify-between gap-2'>
-                  <h3 className='font-title text-title-md text-light-on-surface'>
-                    {pol.nombre}
-                  </h3>
-                  <span className='font-mono text-mono-sm text-light-primary'>
-                    {formatearEntero(pol.clientes_atendidos)} atendidos ·{' '}
-                    {formatearEntero(pol.traslados_realizados)} traslados
+                <div className='flex flex-col gap-gutter-md'>
+                  <div className='flex items-center justify-between gap-2'>
+                    <h3 className='font-title text-title-md text-light-on-surface'>
+                      {pol.nombre}
+                    </h3>
+                    <span className='font-mono text-mono-sm text-light-primary'>
+                      {formatearEntero(pol.clientes_atendidos)} atendidos ·{' '}
+                      {formatearEntero(pol.traslados_realizados)} traslados
+                    </span>
+                  </div>
+                  <div className='grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm font-body text-body-sm'>
+                    <div>
+                      <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                        <span className='w-2.5 h-2.5 rounded-full bg-light-primary' />
+                        Ocupado
+                      </span>
+                      <strong className='block font-mono'>
+                        {formatearDecimal(pol.porcentaje_ocupado, 1)}%
+                      </strong>
+                      <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                        {formatHoursToHHMMSS(pol.tiempo_ocupado)}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                        <span className='w-2.5 h-2.5 rounded-full bg-light-secondary' />
+                        En tránsito
+                      </span>
+                      <strong className='block font-mono'>
+                        {formatearDecimal(pol.porcentaje_en_transito, 1)}%
+                      </strong>
+                      <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                        {formatHoursToHHMMSS(pol.tiempo_en_transito)}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                        <span className='w-2.5 h-2.5 rounded-full bg-warning' />
+                        Interrumpido
+                      </span>
+                      <strong className='block font-mono'>
+                        {formatearDecimal(pol.porcentaje_interrumpido, 1)}%
+                      </strong>
+                      <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                        {formatHoursToHHMMSS(pol.tiempo_interrumpido)}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
+                        <span className='w-2.5 h-2.5 rounded-full bg-light-outline-variant' />
+                        Ocioso
+                      </span>
+                      <strong className='block font-mono'>
+                        {formatearDecimal(pol.porcentaje_ocioso, 1)}%
+                      </strong>
+                      <span className='font-mono text-label-sm text-light-on-surface-variant'>
+                        {formatHoursToHHMMSS(pol.tiempo_ocioso)}
+                      </span>
+                    </div>
+                  </div>
+                  {/* Barra apilada de 4 estados: Ocupado, En tránsito, Interrumpido, Ocioso */}
+                  <div className='w-full h-4 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                    <div
+                      style={{ width: `${pol.porcentaje_ocupado}%` }}
+                      title={`Ocupado: ${formatearDecimal(pol.porcentaje_ocupado, 1)}%`}
+                      className='bg-light-primary h-full'
+                    />
+                    <div
+                      style={{ width: `${pol.porcentaje_en_transito}%` }}
+                      title={`En tránsito: ${formatearDecimal(pol.porcentaje_en_transito, 1)}%`}
+                      className='bg-light-secondary h-full'
+                    />
+                    <div
+                      style={{ width: `${pol.porcentaje_interrumpido}%` }}
+                      title={`Interrumpido: ${formatearDecimal(pol.porcentaje_interrumpido, 1)}%`}
+                      className='bg-warning h-full'
+                    />
+                  </div>
+                </div>
+                <div className='flex flex-col gap-1'>
+                  <span className='font-label text-label-sm text-light-on-surface-variant'>
+                    Desglose por servicio
                   </span>
-                </div>
-
-                {/* Barra apilada de 4 estados: Ocupado, En tránsito, Interrumpido, Ocioso */}
-                <div className='w-full h-4 rounded-full bg-light-surface-container-high overflow-hidden flex'>
-                  <div
-                    style={{ width: `${pol.porcentaje_ocupado}%` }}
-                    title={`Ocupado: ${formatearDecimal(pol.porcentaje_ocupado, 1)}%`}
-                    className='bg-light-primary h-full'
-                  />
-                  <div
-                    style={{ width: `${pol.porcentaje_en_transito}%` }}
-                    title={`En tránsito: ${formatearDecimal(pol.porcentaje_en_transito, 1)}%`}
-                    className='bg-light-secondary h-full'
-                  />
-                  <div
-                    style={{ width: `${pol.porcentaje_interrumpido}%` }}
-                    title={`Interrumpido: ${formatearDecimal(pol.porcentaje_interrumpido, 1)}%`}
-                    className='bg-warning h-full'
-                  />
-                </div>
-
-                <div className='grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm font-body text-body-sm'>
-                  <div>
-                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
-                      <span className='w-2.5 h-2.5 rounded-full bg-light-primary' />
-                      Ocupado
-                    </span>
-                    <strong className='block font-mono'>
-                      {formatearDecimal(pol.porcentaje_ocupado, 1)}%
-                    </strong>
-                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
-                      {formatHoursToHHMMSS(pol.tiempo_ocupado)}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
-                      <span className='w-2.5 h-2.5 rounded-full bg-light-secondary' />
-                      En tránsito
-                    </span>
-                    <strong className='block font-mono'>
-                      {formatearDecimal(pol.porcentaje_en_transito, 1)}%
-                    </strong>
-                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
-                      {formatHoursToHHMMSS(pol.tiempo_en_transito)}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
-                      <span className='w-2.5 h-2.5 rounded-full bg-warning' />
-                      Interrumpido
-                    </span>
-                    <strong className='block font-mono'>
-                      {formatearDecimal(pol.porcentaje_interrumpido, 1)}%
-                    </strong>
-                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
-                      {formatHoursToHHMMSS(pol.tiempo_interrumpido)}
-                    </span>
-                  </div>
-
-                  <div>
-                    <span className='inline-flex items-center gap-1 text-light-on-surface-variant'>
-                      <span className='w-2.5 h-2.5 rounded-full bg-light-outline-variant' />
-                      Ocioso
-                    </span>
-                    <strong className='block font-mono'>
-                      {formatearDecimal(pol.porcentaje_ocioso, 1)}%
-                    </strong>
-                    <span className='font-mono text-label-sm text-light-on-surface-variant'>
-                      {formatHoursToHHMMSS(pol.tiempo_ocioso)}
-                    </span>
+                  <div className='max-h-40 overflow-y-auto flex flex-col gap-1'>
+                    {pol.tiempo_por_servicio.map((srv) => (
+                      <div
+                        className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
+                        key={srv.servicio_id}
+                      >
+                        <div className='flex flex-wrap items-center justify-between gap-2 '>
+                          <span className='font-label text-label-md text-light-on-surface'>
+                            {srv.servicio_nombre}
+                          </span>
+                          <div className='font-mono text-mono-sm text-light-primary'>
+                            {formatearDecimal(srv.porcentaje_ocupado)}% ·{' '}
+                            {formatHoursToHHMMSS(srv.tiempo)}
+                          </div>
+                        </div>
+                        <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                          <div
+                            className='bg-light-primary h-full'
+                            style={{ width: srv.porcentaje_ocupado + '%' }}
+                          ></div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </article>

@@ -782,8 +782,21 @@ export const generarMetricasFinales = ({
           pol.tiempoOcioso +
             pol.tiempoOcupado +
             pol.tiempoEnTransito +
-            pol.tiempoInterrumpido
+            pol.tiempoInterrumpido,
         );
+
+    const tiempoPorServicio = Object.entries(pol.tiempoPorServicio || {}).map(
+      ([servicioId, tiempo]) => ({
+        servicio_id: servicioId,
+        servicio_nombre: metricas.servicios[servicioId]?.nombre || servicioId,
+        tiempo,
+        porcentaje_ocupado: calcularPorcentaje(tiempo, pol.tiempoOcupado),
+        porcentaje_ventana: Math.min(
+          100,
+          calcularPorcentaje(tiempo, baseTiempo),
+        ),
+      }),
+    );
 
     return {
       id: pol.id,
@@ -795,11 +808,24 @@ export const generarMetricasFinales = ({
       ventana_efectiva: baseTiempo,
       tiene_interrupcion_permanente: tienePerm,
       instante_interrupcion_permanente: pol.instanteInterrupcionPermanente,
-      porcentaje_ocioso: Math.min(100, calcularPorcentaje(pol.tiempoOcioso, baseTiempo)),
-      porcentaje_ocupado: Math.min(100, calcularPorcentaje(pol.tiempoOcupado, baseTiempo)),
-      porcentaje_en_transito: Math.min(100, calcularPorcentaje(pol.tiempoEnTransito, baseTiempo)),
-      porcentaje_interrumpido: Math.min(100, calcularPorcentaje(pol.tiempoInterrumpido, baseTiempo)),
+      porcentaje_ocioso: Math.min(
+        100,
+        calcularPorcentaje(pol.tiempoOcioso, baseTiempo),
+      ),
+      porcentaje_ocupado: Math.min(
+        100,
+        calcularPorcentaje(pol.tiempoOcupado, baseTiempo),
+      ),
+      porcentaje_en_transito: Math.min(
+        100,
+        calcularPorcentaje(pol.tiempoEnTransito, baseTiempo),
+      ),
+      porcentaje_interrumpido: Math.min(
+        100,
+        calcularPorcentaje(pol.tiempoInterrumpido, baseTiempo),
+      ),
       clientes_atendidos: pol.clientesAtendidos,
+      tiempo_por_servicio: tiempoPorServicio,
       traslados_realizados: pol.trasladosRealizados,
     };
   });
