@@ -442,7 +442,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                       return (
                         <td
                           key={colIndex}
-                          className={`px-gutter-md py-gutter-sm border-r border-light-outline-variant/40 font-mono text-mono-sm tabular-nums text-center ${
+                          className={`whitespace-nowrap px-gutter-md py-gutter-sm border-r border-light-outline-variant/40 font-mono text-mono-sm tabular-nums text-center ${
                             isEmpty
                               ? 'text-light-on-surface-variant'
                               : 'text-light-on-surface'

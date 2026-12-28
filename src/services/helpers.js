@@ -386,6 +386,12 @@ export const generarPlantillaCabeceras = (config) => {
     const colasCols = servicio.colas.map((cola) =>
       crearColumna(cola.nombre, `cola_${cola.id}`)
     );
+    if (servicio.colas.length > 1) {
+      colasCols.push(
+        crearColumna('RND', 'rnd_cola'),
+        crearColumna('Cola asig.', 'cola_destino')
+      );
+    }
     srvCols.push(crearGrupoCabecera('Colas', 'colas', colasCols));
 
     if (
@@ -414,16 +420,51 @@ export const generarPlantillaCabeceras = (config) => {
             })
           );
 
-    const estadoServidoresCols = [];
-    dedicados.forEach((s) => {
-      estadoServidoresCols.push(
-        crearColumna(`${s.nombre} Est.`, `srv_${s.id}_estado`),
-        crearColumna(`${s.nombre} Fin`, `srv_${s.id}_fin`)
-      );
-    });
+    const estadoServidoresCols = dedicados.map((s) =>
+      crearGrupoCabecera(s.nombre, `grp_srv_${s.id}`, [
+        crearColumna('Est.', `srv_${s.id}_estado`),
+        crearColumna('RND', `srv_${s.id}_rnd`),
+        crearColumna('T. atención', `srv_${s.id}_tiempo_atencion`),
+        crearColumna('Fin', `srv_${s.id}_fin`),
+        crearColumna('T. remanente', `srv_${s.id}_tiempo_remanente`),
+      ])
+    );
     srvCols.push(
       crearGrupoCabecera('Servidores', 'servidores', estadoServidoresCols)
     );
+
+    const tieneAbandono = servicio.colas.some((c) => c.abandono_habilitado);
+    if (tieneAbandono) {
+      srvCols.push(
+        crearGrupoCabecera('Abandono', 'abandono', [
+          crearColumna('RND', 'rnd_abandono'),
+          crearColumna('T. ab.', 'tiempo_abandono'),
+        ])
+      );
+    }
+
+    const tieneDisconformidad = servicio.colas.some(
+      (c) => c.tiempo_disconformidad_habilitado
+    );
+    if (tieneDisconformidad) {
+      srvCols.push(
+        crearGrupoCabecera('Disconformidad', 'disconformidad', [
+          crearColumna('RND', 'rnd_disconformidad'),
+          crearColumna('T. dis.', 'tiempo_disconformidad'),
+        ])
+      );
+    }
+
+    if (servicio.interrupciones?.length > 0) {
+      srvCols.push(
+        crearGrupoCabecera('Interrupciones', 'interrupciones', [
+          crearColumna('RND Dur.', 'rnd_int_duracion'),
+          crearColumna('Duración', 'int_duracion'),
+          crearColumna('RND Próx.', 'rnd_int_proxima'),
+          crearColumna('Próx.', 'int_proxima'),
+        ])
+      );
+    }
 
     const metricsCols = [
       crearColumna('Atendidos', 'atendidos'),
@@ -434,7 +475,10 @@ export const generarPlantillaCabeceras = (config) => {
       }),
     ];
     if (servicio.servicios_subsiguientes?.length > 0) {
-      metricsCols.push(crearColumna('Derivación', 'ultima_derivacion'));
+      metricsCols.push(
+        crearColumna('RND Der.', 'rnd_derivacion'),
+        crearColumna('Derivación', 'ultima_derivacion')
+      );
     }
     srvCols.push(crearGrupoCabecera('Contadores', 'contadores', metricsCols));
 
@@ -447,18 +491,49 @@ export const generarPlantillaCabeceras = (config) => {
   });
 
   if (config.servidores_polivalentes?.length > 0) {
-    const polCols = [];
-    config.servidores_polivalentes.forEach((pol) => {
-      polCols.push(
-        crearColumna(`${pol.nombre} Est.`, `pol_${pol.id}_estado`),
-        crearColumna(`${pol.nombre} Srv.`, `pol_${pol.id}_servicio`),
-        crearColumna(`${pol.nombre} Fin`, `pol_${pol.id}_fin`)
-      );
+    const polCols = config.servidores_polivalentes.map((pol) => {
+      const sub = [
+        crearColumna('Est.', `pol_${pol.id}_estado`),
+        crearColumna('Srv.', `pol_${pol.id}_servicio`),
+        crearColumna('RND', `pol_${pol.id}_rnd`),
+        crearColumna('T. atención', `pol_${pol.id}_tiempo_atencion`),
+        crearColumna('Fin', `pol_${pol.id}_fin`),
+        crearColumna('T. remanente', `pol_${pol.id}_tiempo_remanente`),
+      ];
+      if (pol.tiempo_traslado_habilitado) {
+        sub.push(
+          crearColumna('RND Trasl.', `pol_${pol.id}_rnd_traslado`),
+          crearColumna('T. trasl.', `pol_${pol.id}_tiempo_traslado`)
+        );
+      }
+      if (pol.interrupciones?.length > 0) {
+        sub.push(
+          crearColumna('RND Int.', `pol_${pol.id}_rnd_int_duracion`),
+          crearColumna('Dur. Int.', `pol_${pol.id}_int_duracion`)
+        );
+      }
+      return crearGrupoCabecera(pol.nombre, `grp_pol_${pol.id}`, sub);
     });
     cabeceras.push(
       crearGrupoCabecera('Servidores Polivalentes', 'polivalentes', polCols, {
         esGrupoPolivalente: true,
       })
+    );
+  }
+
+  if (config.interrupciones_globales?.length > 0) {
+    cabeceras.push(
+      crearGrupoCabecera(
+        'Interrup. Globales',
+        'interrupciones_globales',
+        [
+          crearColumna('RND Dur.', 'rnd_int_duracion'),
+          crearColumna('Duración', 'int_duracion'),
+          crearColumna('RND Próx.', 'rnd_int_proxima'),
+          crearColumna('Próx.', 'int_proxima'),
+        ],
+        { esGrupoInterrupcionesGlobales: true }
+      )
     );
   }
 
@@ -475,8 +550,16 @@ export const capturarInstantaneaFila = ({
   serviciosRuntime,
   polivalentesRuntime,
   llegadaActualPorServicio,
+  colaActualPorServicio,
   solicitudActualPorServicio,
+  atencionActualPorServidor,
+  trasladoActualPorPolivalente,
+  abandonoActualPorServicio,
+  disconformidadActualPorServicio,
   derivacionActualPorServicio,
+  interrupcionActualPorServicio,
+  interrupcionActualPorPolivalente,
+  interrupcionGlobalActual,
 }) => {
   const fila = {
     simulacion: indiceFila,
@@ -485,19 +568,35 @@ export const capturarInstantaneaFila = ({
   };
 
   serviciosRuntime.forEach((srv) => {
-    const lleg = llegadaActualPorServicio[srv.id];
+    const lleg = llegadaActualPorServicio?.[srv.id];
+    const colDraw = colaActualPorServicio?.[srv.id];
     const sol = solicitudActualPorServicio?.[srv.id];
+    const ab = abandonoActualPorServicio?.[srv.id];
+    const dis = disconformidadActualPorServicio?.[srv.id];
+    const der = derivacionActualPorServicio?.[srv.id];
+    const intSrv = interrupcionActualPorServicio?.[srv.id];
     const bloqueServicio = {
       rnd: lleg?.rnd ?? null,
       tiempo_entre_llegada: lleg?.tiempo ?? null,
       proxima_llegada: srv.proximaLlegadaHora ?? null,
+      rnd_cola: colDraw?.rnd ?? null,
+      cola_destino: colDraw?.nombre ?? null,
       rnd_solicitud: sol?.rnd ?? null,
       tipo_solicitud: sol?.nombre ?? null,
+      rnd_abandono: ab?.rnd ?? null,
+      tiempo_abandono: ab?.tiempo ?? null,
+      rnd_disconformidad: dis?.rnd ?? null,
+      tiempo_disconformidad: dis?.tiempo ?? null,
+      rnd_int_duracion: intSrv?.rndDur ?? null,
+      int_duracion: intSrv?.duracion ?? null,
+      rnd_int_proxima: intSrv?.rndProx ?? null,
+      int_proxima: intSrv?.proxima ?? null,
       atendidos: srv.atendidos,
       abandonos: srv.abandonos,
       rechazados: srv.rechazadosLocales + srv.rechazadosGlobales,
       clientes_disconformes: srv.disconformes,
-      ultima_derivacion: derivacionActualPorServicio[srv.id] || null,
+      rnd_derivacion: der?.rnd ?? null,
+      ultima_derivacion: der?.destino ?? null,
     };
 
     srv.colasOrdenadas.forEach((c) => {
@@ -511,8 +610,17 @@ export const capturarInstantaneaFila = ({
       } else if (d.onHoldStack.length > 0 && d.estado === 'ocupado') {
         etiquetaEstado = `ocupado (hold:${d.onHoldStack.length})`;
       }
+      const atInfo = atencionActualPorServidor?.[d.id];
+      const topHold =
+        d.onHoldStack.length > 0
+          ? d.onHoldStack[d.onHoldStack.length - 1]
+          : null;
       bloqueServicio[`srv_${d.id}_estado`] = etiquetaEstado;
+      bloqueServicio[`srv_${d.id}_rnd`] = atInfo?.rnd ?? null;
+      bloqueServicio[`srv_${d.id}_tiempo_atencion`] = atInfo?.tiempo ?? null;
       bloqueServicio[`srv_${d.id}_fin`] = d.finEventoHora ?? null;
+      bloqueServicio[`srv_${d.id}_tiempo_remanente`] =
+        topHold?.tiempoRemanente ?? null;
     });
 
     fila[srv.id] = bloqueServicio;
@@ -521,12 +629,34 @@ export const capturarInstantaneaFila = ({
   if (polivalentesRuntime.length > 0) {
     const bloquePol = {};
     polivalentesRuntime.forEach((pol) => {
+      const atInfo = atencionActualPorServidor?.[pol.id];
+      const trInfo = trasladoActualPorPolivalente?.[pol.id];
+      const intPol = interrupcionActualPorPolivalente?.[pol.id];
+      const topHold =
+        pol.onHoldStack.length > 0
+          ? pol.onHoldStack[pol.onHoldStack.length - 1]
+          : null;
       bloquePol[`pol_${pol.id}_estado`] = pol.estado;
       bloquePol[`pol_${pol.id}_servicio`] = pol.servicioActualNombre || '-';
+      bloquePol[`pol_${pol.id}_rnd`] = atInfo?.rnd ?? null;
+      bloquePol[`pol_${pol.id}_tiempo_atencion`] = atInfo?.tiempo ?? null;
       bloquePol[`pol_${pol.id}_fin`] = pol.finEventoHora ?? null;
+      bloquePol[`pol_${pol.id}_tiempo_remanente`] =
+        topHold?.tiempoRemanente ?? null;
+      bloquePol[`pol_${pol.id}_rnd_traslado`] = trInfo?.rnd ?? null;
+      bloquePol[`pol_${pol.id}_tiempo_traslado`] = trInfo?.tiempo ?? null;
+      bloquePol[`pol_${pol.id}_rnd_int_duracion`] = intPol?.rndDur ?? null;
+      bloquePol[`pol_${pol.id}_int_duracion`] = intPol?.duracion ?? null;
     });
     fila.polivalentes = bloquePol;
   }
+
+  fila.interrupciones_globales = {
+    rnd_int_duracion: interrupcionGlobalActual?.rndDur ?? null,
+    int_duracion: interrupcionGlobalActual?.duracion ?? null,
+    rnd_int_proxima: interrupcionGlobalActual?.rndProx ?? null,
+    int_proxima: interrupcionGlobalActual?.proxima ?? null,
+  };
 
   return fila;
 };

@@ -239,8 +239,16 @@ const construirMundoSimulacion = (config) => {
       return clienteSeq;
     },
     llegadaActualPorServicio: {},
+    colaActualPorServicio: {},
     solicitudActualPorServicio: {},
+    atencionActualPorServidor: {},
+    trasladoActualPorPolivalente: {},
+    abandonoActualPorServicio: {},
+    disconformidadActualPorServicio: {},
     derivacionActualPorServicio: {},
+    interrupcionActualPorServicio: {},
+    interrupcionActualPorPolivalente: {},
+    interrupcionGlobalActual: null,
     interrupcionesActivasMeta: {},
     instInterrupcionSeq: 0,
   };
@@ -319,6 +327,7 @@ const iniciarAtencionEnRecurso = (
   }
 
   let duracion = tiempoRemanente;
+  let rndAtencion = null;
   if (duracion === null) {
     const dist = resolverDistribucionAtencion(
       recurso,
@@ -326,9 +335,16 @@ const iniciarAtencionEnRecurso = (
       cliente.tipoSolicitudId,
       mundo.servidoresPorId
     );
-    duracion = generarTiempoContinuo(dist).value;
+    const gen = generarTiempoContinuo(dist);
+    duracion = gen.value;
+    rndAtencion = gen.rnd;
   }
   duracion = Math.max(MIN_TIEMPO_POSITIVO, duracion);
+
+  mundo.atencionActualPorServidor[recurso.id] = {
+    rnd: rndAtencion,
+    tiempo: duracion,
+  };
 
   const finHora = reloj + duracion;
   recurso.estado = 'ocupado';
@@ -379,10 +395,15 @@ const iniciarTrasladoPolivalente = (
   reloj,
   duracionForzada = null
 ) => {
-  const dur =
-    duracionForzada !== null
-      ? duracionForzada
-      : generarTiempoContinuo(pol.distribucion_traslado).value;
+  let dur = duracionForzada;
+  if (dur === null) {
+    const genTras = generarTiempoContinuo(pol.distribucion_traslado);
+    dur = genTras.value;
+    mundo.trasladoActualPorPolivalente[pol.id] = {
+      rnd: genTras.rnd,
+      tiempo: Math.max(MIN_TIEMPO_POSITIVO, dur),
+    };
+  }
   const finHora = reloj + Math.max(MIN_TIEMPO_POSITIVO, dur);
 
   pol.estado = 'en_transito';
@@ -647,23 +668,39 @@ const ingresarClienteAServicio = (
 
   // 1. Determinar cola de destino
   let cola = srvRuntime.colasOriginales[0];
+  let rndCola = null;
   if (!esDerivado) {
-    const rndCola = generarAleatorio();
-    cola = seleccionarPorPorcentaje(
-      srvRuntime.colasOriginales,
-      'porcentaje_clientes',
-      rndCola
-    );
+    if (srvRuntime.colasOriginales.length > 1) {
+      rndCola = generarAleatorio();
+      cola = seleccionarPorPorcentaje(
+        srvRuntime.colasOriginales,
+        'porcentaje_clientes',
+        rndCola
+      );
+      mundo.colaActualPorServicio[srvRuntime.id] = {
+        rnd: rndCola,
+        nombre: cola?.nombre || null,
+      };
+    }
   } else if (srvRuntime.colasOriginales.length > 1 && reglaDerivacion) {
     if (reglaDerivacion.modo_ruteo_colas === 'distribucion') {
+      rndCola = generarAleatorio();
       const items = srvRuntime.colasOriginales.map((c) => ({
         cola: c,
         pct: Number(reglaDerivacion.distribucion_colas?.[c.id]) || 0,
       }));
-      const elegido = seleccionarPorPorcentaje(items, 'pct');
+      const elegido = seleccionarPorPorcentaje(items, 'pct', rndCola);
       cola = elegido?.cola || cola;
+      mundo.colaActualPorServicio[srvRuntime.id] = {
+        rnd: rndCola,
+        nombre: cola?.nombre || null,
+      };
     } else if (reglaDerivacion.cola_destino_id) {
       cola = srvRuntime.colasPorId[reglaDerivacion.cola_destino_id] || cola;
+      mundo.colaActualPorServicio[srvRuntime.id] = {
+        rnd: null,
+        nombre: cola?.nombre || null,
+      };
     }
   }
 
@@ -835,10 +872,15 @@ const ingresarClienteAServicio = (
   }
 
   if (cola.tiempo_disconformidad_habilitado) {
-    const dtDis = generarTiempoContinuo(cola.disconformidad_dist).value;
+    const genDis = generarTiempoContinuo(cola.disconformidad_dist);
+    const dtDis = Math.max(MIN_TIEMPO_POSITIVO, genDis.value);
+    mundo.disconformidadActualPorServicio[srvRuntime.id] = {
+      rnd: genDis.rnd,
+      tiempo: dtDis,
+    };
     cliente.eventoDisconformidad = programarEvento(mundo.agenda, {
       tipo: 'disconformidad_cliente',
-      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtDis),
+      hora: reloj + dtDis,
       nombre: `disconformidad_${srvRuntime.key}_c${cliente.numero}`,
       servicioId: srvRuntime.id,
       colaId: cola.id,
@@ -847,10 +889,15 @@ const ingresarClienteAServicio = (
   }
 
   if (cola.abandono_habilitado) {
-    const dtAb = generarTiempoContinuo(cola.abandono_dist).value;
+    const genAb = generarTiempoContinuo(cola.abandono_dist);
+    const dtAb = Math.max(MIN_TIEMPO_POSITIVO, genAb.value);
+    mundo.abandonoActualPorServicio[srvRuntime.id] = {
+      rnd: genAb.rnd,
+      tiempo: dtAb,
+    };
     cliente.eventoAbandono = programarEvento(mundo.agenda, {
       tipo: 'abandono_cliente',
-      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtAb),
+      hora: reloj + dtAb,
       nombre: `abandono_${srvRuntime.key}_c${cliente.numero}`,
       servicioId: srvRuntime.id,
       colaId: cola.id,
@@ -903,7 +950,10 @@ const procesarFinAtencionGeneral = (mundo, ev, reloj) => {
         const srvDestino = mundo.serviciosPorId[der.servicio_destino_id];
         if (srvDestino && !srvDestino.cerradoPermanentemente) {
           derivado = true;
-          mundo.derivacionActualPorServicio[srvRuntime.id] = srvDestino.nombre;
+          mundo.derivacionActualPorServicio[srvRuntime.id] = {
+            rnd: rndDer,
+            destino: srvDestino.nombre,
+          };
           ingresarClienteAServicio(mundo, srvDestino, reloj, {
             esDerivado: true,
             reglaDerivacion: der,
@@ -914,7 +964,10 @@ const procesarFinAtencionGeneral = (mundo, ev, reloj) => {
       }
     }
     if (!derivado) {
-      mundo.derivacionActualPorServicio[srvRuntime.id] = 'Sale del sistema';
+      mundo.derivacionActualPorServicio[srvRuntime.id] = {
+        rnd: rndDer,
+        destino: 'Sale del sistema',
+      };
     }
   }
 
@@ -1043,17 +1096,36 @@ const procesarInicioInterrupcion = (mundo, ev, reloj) => {
     ? Infinity
     : reloj + Math.max(MIN_TIEMPO_POSITIVO, durObj.valor);
 
+  let rndIntProx = null;
+  let proxIntHora = null;
   if (def.modo_programacion === 'periodica' && !esPermanente) {
-    const dtInt = generarTiempoContinuo(def.intervalo_dist).value;
+    const genInt = generarTiempoContinuo(def.intervalo_dist);
+    const dtInt = Math.max(MIN_TIEMPO_POSITIVO, genInt.value);
+    rndIntProx = genInt.rnd;
+    proxIntHora = reloj + dtInt;
     programarEvento(mundo.agenda, {
       tipo: 'inicio_interrupcion',
-      hora: reloj + Math.max(MIN_TIEMPO_POSITIVO, dtInt),
+      hora: proxIntHora,
       nombre: `interrupcion_${def.nombre}`,
       scope,
       def,
       servicioId: ev.servicioId,
       polId: ev.polId,
     });
+  }
+
+  const metaInt = {
+    rndDur: durObj.rnd,
+    duracion: esPermanente ? Infinity : Math.max(MIN_TIEMPO_POSITIVO, durObj.valor),
+    rndProx: rndIntProx,
+    proxima: proxIntHora,
+  };
+  if (scope === 'local' && ev.servicioId) {
+    mundo.interrupcionActualPorServicio[ev.servicioId] = metaInt;
+  } else if (scope === 'polivalente' && ev.polId) {
+    mundo.interrupcionActualPorPolivalente[ev.polId] = metaInt;
+  } else if (scope === 'global') {
+    mundo.interrupcionGlobalActual = metaInt;
   }
 
   mundo.instInterrupcionSeq += 1;
@@ -1419,8 +1491,16 @@ export const gestorSimulacion = (config) => {
         serviciosRuntime: mundo.serviciosRuntime,
         polivalentesRuntime: mundo.polivalentesRuntime,
         llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+        colaActualPorServicio: mundo.colaActualPorServicio,
         solicitudActualPorServicio: mundo.solicitudActualPorServicio,
+        atencionActualPorServidor: mundo.atencionActualPorServidor,
+        trasladoActualPorPolivalente: mundo.trasladoActualPorPolivalente,
+        abandonoActualPorServicio: mundo.abandonoActualPorServicio,
+        disconformidadActualPorServicio: mundo.disconformidadActualPorServicio,
         derivacionActualPorServicio: mundo.derivacionActualPorServicio,
+        interrupcionActualPorServicio: mundo.interrupcionActualPorServicio,
+        interrupcionActualPorPolivalente: mundo.interrupcionActualPorPolivalente,
+        interrupcionGlobalActual: mundo.interrupcionGlobalActual,
       })
     );
   }
@@ -1441,8 +1521,16 @@ export const gestorSimulacion = (config) => {
     acumularTiemposMundo(mundo, ev.hora, relojActual);
     relojActual = ev.hora;
     mundo.llegadaActualPorServicio = {};
+    mundo.colaActualPorServicio = {};
     mundo.solicitudActualPorServicio = {};
+    mundo.atencionActualPorServidor = {};
+    mundo.trasladoActualPorPolivalente = {};
+    mundo.abandonoActualPorServicio = {};
+    mundo.disconformidadActualPorServicio = {};
     mundo.derivacionActualPorServicio = {};
+    mundo.interrupcionActualPorServicio = {};
+    mundo.interrupcionActualPorPolivalente = {};
+    mundo.interrupcionGlobalActual = null;
 
     if (ev.tipo === 'llegada_cliente') {
       const srv = mundo.serviciosPorId[ev.servicioId];
@@ -1552,8 +1640,16 @@ export const gestorSimulacion = (config) => {
       serviciosRuntime: mundo.serviciosRuntime,
       polivalentesRuntime: mundo.polivalentesRuntime,
       llegadaActualPorServicio: mundo.llegadaActualPorServicio,
+      colaActualPorServicio: mundo.colaActualPorServicio,
       solicitudActualPorServicio: mundo.solicitudActualPorServicio,
+      atencionActualPorServidor: mundo.atencionActualPorServidor,
+      trasladoActualPorPolivalente: mundo.trasladoActualPorPolivalente,
+      abandonoActualPorServicio: mundo.abandonoActualPorServicio,
+      disconformidadActualPorServicio: mundo.disconformidadActualPorServicio,
       derivacionActualPorServicio: mundo.derivacionActualPorServicio,
+      interrupcionActualPorServicio: mundo.interrupcionActualPorServicio,
+      interrupcionActualPorPolivalente: mundo.interrupcionActualPorPolivalente,
+      interrupcionGlobalActual: mundo.interrupcionGlobalActual,
     });
 
     const cumpleRangoDisplay = simularPorTiempo
