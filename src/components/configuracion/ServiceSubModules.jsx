@@ -561,7 +561,12 @@ export function ServidoresSubModule({
                       if (activar) {
                         draft.tipos_solicitud.forEach((sol) => {
                           if (!nuevosTiempos[sol.id]) {
-                            nuevosTiempos[sol.id] = srv.distribucion_atencion;
+                            nuevosTiempos[sol.id] = {
+                              ...srv.distribucion_atencion,
+                              params: {
+                                ...(srv.distribucion_atencion?.params || {}),
+                              },
+                            };
                           }
                         });
                       }
@@ -765,11 +770,31 @@ export function ServidoresSubModule({
                           Boolean(h.usar_tiempo_por_solicitud) &&
                           h.tipos_solicitud_habilitados_ids.length !== 0
                         }
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const activar = e.target.checked;
+                          const nuevosTiempos = {
+                            ...(h.tiempos_por_solicitud || {}),
+                          };
+                          if (activar) {
+                            (h.tipos_solicitud_habilitados_ids || []).forEach(
+                              (solId) => {
+                                if (!nuevosTiempos[solId]) {
+                                  nuevosTiempos[solId] = {
+                                    ...h.distribucion_atencion,
+                                    params: {
+                                      ...(h.distribucion_atencion?.params ||
+                                        {}),
+                                    },
+                                  };
+                                }
+                              },
+                            );
+                          }
                           actualizarHet(h.id, {
-                            usar_tiempo_por_solicitud: e.target.checked,
-                          })
-                        }
+                            usar_tiempo_por_solicitud: activar,
+                            tiempos_por_solicitud: nuevosTiempos,
+                          });
+                        }}
                         className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
                       />
                       <span>

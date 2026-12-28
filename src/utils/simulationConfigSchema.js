@@ -1115,7 +1115,8 @@ export const validarServicio = (
       }
       if (h.usar_tiempo_por_solicitud && servicio.tipos_solicitud_habilitado) {
         (h.tipos_solicitud_habilitados_ids || []).forEach((solId) => {
-          const distSol = h.tiempos_por_solicitud?.[solId];
+          const distSol =
+            h.tiempos_por_solicitud?.[solId] || h.distribucion_atencion;
           const errSol = validarDistribucion(distSol);
           if (errSol) {
             const nombreSol =
@@ -1261,7 +1262,8 @@ export const validarPolivalente = (polivalente, servicios = []) => {
     ) {
       const solIds = asig.tipos_solicitud_ids || [];
       solIds.forEach((solId) => {
-        const dist = asig.tiempos_por_solicitud?.[solId];
+        const dist =
+          asig.tiempos_por_solicitud?.[solId] || asig.distribucion_atencion;
         const err = validarDistribucion(dist);
         if (err) {
           errores.push(`${etiqueta} → ${srvDestino.nombre}: ${err}`);

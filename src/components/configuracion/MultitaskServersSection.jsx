@@ -408,13 +408,35 @@ export default function MultitaskServersSection({
                                           (asig.tipos_solicitud_ids || [])
                                             .length > 0
                                         }
-                                        onChange={(e) =>
+                                        onChange={(e) => {
+                                          const activar = e.target.checked;
+                                          const nuevosTiempos = {
+                                            ...(asig.tiempos_por_solicitud ||
+                                              {}),
+                                          };
+                                          if (activar) {
+                                            (
+                                              asig.tipos_solicitud_ids || []
+                                            ).forEach((solId) => {
+                                              if (!nuevosTiempos[solId]) {
+                                                nuevosTiempos[solId] = {
+                                                  ...asig.distribucion_atencion,
+                                                  params: {
+                                                    ...(asig
+                                                      .distribucion_atencion
+                                                      ?.params || {}),
+                                                  },
+                                                };
+                                              }
+                                            });
+                                          }
                                           updateAsig({
                                             ...asig,
-                                            usar_tiempo_por_solicitud:
-                                              e.target.checked,
-                                          })
-                                        }
+                                            usar_tiempo_por_solicitud: activar,
+                                            tiempos_por_solicitud:
+                                              nuevosTiempos,
+                                          });
+                                        }}
                                         className='rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
                                       />
                                       <span>
