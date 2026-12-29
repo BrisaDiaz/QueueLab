@@ -1,7 +1,8 @@
 import ModalDialog from '../common/ModalDialog';
 
 /**
- * Diálogo de confirmación para eliminar un servicio personalizado.
+ * Diálogo de confirmación para eliminar un servicio del sistema, advirtiendo
+ * sobre la limpieza automática de derivaciones, polivalentes e interrupciones.
  */
 export default function ConfirmDeleteModal({
   servicio,
@@ -44,6 +45,10 @@ export default function ConfirmDeleteModal({
             &ldquo;{servicio?.nombre}&rdquo;
           </strong>
           ?
+        </p>
+        <p className='font-body text-body-sm text-light-on-surface-variant'>
+          Se eliminarán también las derivaciones subsiguientes, asignaciones de
+          servidores polivalentes e interrupciones que apunten a este servicio.
         </p>
       </div>
 

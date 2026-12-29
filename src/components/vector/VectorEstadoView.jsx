@@ -1,8 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { serviciosIniciales } from '../../services/config';
 
 const FILAS_POR_PAGINA = 50;
 const COLUMNAS_FIJAS = ['simulacion', 'evento', 'reloj'];
+
+const filtrarCabecerasPorDisconformidad = (headers, mostrarDisconformidad) =>
+  headers
+    .filter((h) => mostrarDisconformidad || !h.esColumnaDisconformidad)
+    .map((h) => {
+      const nested = h.subheaders || h.headers;
+      if (Array.isArray(nested) && nested.length > 0) {
+        return {
+          ...h,
+          subheaders: filtrarCabecerasPorDisconformidad(
+            nested,
+            mostrarDisconformidad
+          ),
+        };
+      }
+      return h;
+    });
 
 const calculateTotalColumns = (headers) => {
   let total = 0;
@@ -33,13 +49,18 @@ const getFlattenedRowValues = (rowData, headersDefinition) => {
   headersDefinition.forEach((header) => {
     const nested = header.subheaders || header.headers;
     if (Array.isArray(nested) && nested.length > 0) {
-      values = values.concat(
-        getFlattenedRowValues(rowData[header.key] || {}, nested)
-      );
+      const candidate = rowData ? rowData[header.key] : undefined;
+      const nextScope =
+        candidate !== null &&
+        candidate !== undefined &&
+        typeof candidate === 'object'
+          ? candidate
+          : rowData || {};
+      values = values.concat(getFlattenedRowValues(nextScope, nested));
     } else if (header.key) {
       values.push({
         key: header.key,
-        value: rowData[header.key],
+        value: rowData ? rowData[header.key] : undefined,
       });
     }
   });
@@ -50,14 +71,17 @@ const formatValueForDisplay = (value) => {
   if (value === null || value === undefined) {
     return '-';
   }
-  if (typeof value === 'number' && !Number.isInteger(value)) {
+  if (value === Infinity) {
+    return 'Permanente';
+  }
+  if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
     return parseFloat(value.toFixed(4));
   }
   return value;
 };
 
 const getEventBadgeClasses = (eventName) => {
-  if (!eventName || eventName === 'Inicio') {
+  if (!eventName || eventName === 'inicio_simulacion') {
     return 'bg-light-surface-container text-light-on-surface';
   }
   const lower = String(eventName).toLowerCase();
@@ -67,11 +91,15 @@ const getEventBadgeClasses = (eventName) => {
   if (lower.startsWith('fin_atencion_')) {
     return 'bg-success-container text-on-success-container';
   }
-  if (lower.startsWith('ausencia_servidor_')) {
-    return 'bg-warning-container text-on-warning-container';
-  }
-  if (lower.startsWith('regreso_servidor_')) {
+  if (lower.startsWith('fin_traslado_') || lower.startsWith('fin_interrupcion_')) {
     return 'bg-light-secondary-container text-light-on-secondary-container';
+  }
+  if (
+    lower.startsWith('interrupcion_') ||
+    lower.startsWith('abandono_') ||
+    lower.startsWith('disconformidad_')
+  ) {
+    return 'bg-warning-container text-on-warning-container';
   }
   return 'bg-light-surface-container text-light-on-surface';
 };
@@ -125,14 +153,13 @@ export default function VectorEstadoView({ cabeceras, filas }) {
     }));
   };
 
-  const filteredCabeceras = useMemo(
-    () =>
-      cabeceras.filter(
-        (header) =>
-          COLUMNAS_FIJAS.includes(header.key) || visibleServices[header.key]
-      ),
-    [cabeceras, visibleServices]
-  );
+  const filteredCabeceras = useMemo(() => {
+    const visibles = cabeceras.filter(
+      (header) =>
+        COLUMNAS_FIJAS.includes(header.key) || visibleServices[header.key],
+    );
+    return filtrarCabecerasPorDisconformidad(visibles, true);
+  }, [cabeceras, visibleServices]);
 
   const headerRows = useMemo(() => {
     const maxDepth = getMaxDepth(filteredCabeceras);
@@ -182,11 +209,11 @@ export default function VectorEstadoView({ cabeceras, filas }) {
       {/* Filtro de servicios */}
       <section
         aria-labelledby='filter-services-title'
-        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant hover:border-light-primary transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
+        className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant transition-colors duration-state-change rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col gap-gutter-lg'
       >
-        <header className='flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
-          <div className='flex items-center gap-gutter-md'>
-            <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint group-hover:bg-light-primary group-hover:text-light-on-primary transition-colors duration-state-change flex items-center justify-center shrink-0'>
+        <header className='w-full flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+          <div className='w-full flex items-center gap-gutter-md'>
+            <div className='w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint transition-colors duration-state-change flex items-center justify-center shrink-0'>
               <span
                 className='material-symbols-outlined text-[18px]'
                 aria-hidden='true'
@@ -194,17 +221,19 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                 filter_alt
               </span>
             </div>
-            <div>
-              <h2
-                id='filter-services-title'
-                className='font-title text-title-md text-light-on-surface'
-              >
-                Seleccionar servicios a mostrar
-              </h2>
-              <p className='font-body text-body-sm text-light-on-surface-variant'>
-                Filtra las columnas de servicios visibles en la tabla del vector
-                de estados.
-              </p>
+            <div className='flex items-center justify-between flex-1 gap-gutter-md flex-wrap'>
+              <div>
+                <h2
+                  id='filter-services-title'
+                  className='font-title text-title-md text-light-on-surface'
+                >
+                  Seleccionar servicios y columnas a mostrar
+                </h2>
+                <p className='font-body text-body-sm text-light-on-surface-variant'>
+                  Filtra servicios, servidores polivalentes y columnas
+                  opcionales en la tabla del vector de estados.
+                </p>
+              </div>
             </div>
           </div>
         </header>
@@ -235,7 +264,8 @@ export default function VectorEstadoView({ cabeceras, filas }) {
 
           {serviceHeaders.map((header) => {
             const activo = Boolean(visibleServices[header.key]);
-            const esPersonalizado = !serviciosIniciales.includes(header.key);
+            const esPol = Boolean(header.esGrupoPolivalente);
+            const titulo = header.title || header.name || header.key;
             return (
               <button
                 key={header.key}
@@ -243,10 +273,10 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                 aria-pressed={activo}
                 onClick={() => handleToggleService(header.key)}
                 className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded border transition-all duration-state-change ${
-                  esPersonalizado
+                  esPol
                     ? 'bg-light-secondary-container text-light-on-secondary-container border-light-secondary/30 hover:border-light-secondary'
                     : 'bg-light-primary-tint text-light-on-primary-tint border-light-primary/30 hover:border-light-primary'
-                } ${activo ? '' : 'opacity-50'}`}
+                } ${activo ? '' : 'bg-white'}`}
               >
                 <span
                   className='material-symbols-outlined text-[16px]'
@@ -254,7 +284,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                 >
                   {activo ? 'check' : 'add'}
                 </span>
-                <span className='font-label text-label-md'>{header.name}</span>
+                <span className='font-label text-label-md'>{titulo}</span>
               </button>
             );
           })}
@@ -329,13 +359,12 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                     }
                   >
                     {row.map((header, colIndex) => {
-                      const isFixedCol =
-                        rowIndex === 0 && COLUMNAS_FIJAS.includes(header.key);
-                      const isEventoCol = header.key === 'evento';
+                      const tituloHeader =
+                        header.title || header.name || header.key;
 
                       return (
                         <th
-                          key={`${rowIndex}-${colIndex}-${header.key || header.name}`}
+                          key={`${rowIndex}-${colIndex}-${header.key || tituloHeader}`}
                           colSpan={header.colspan}
                           rowSpan={header.rowspan}
                           scope={header.colspan > 1 ? 'colgroup' : 'col'}
@@ -345,7 +374,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                           }}
                           className={`px-gutter-md text-center py-gutter-sm whitespace-nowrap align-middle ${
                             header.isServiceGroup
-                              ? 'font-headline text-label-lg text-light-primary text-center bg-light-primary-tint' // Quitamos el /50 para que sea sólido
+                              ? 'font-headline text-label-lg text-light-primary text-center bg-light-primary-tint'
                               : rowIndex === 0 &&
                                   COLUMNAS_FIJAS.includes(header.key)
                                 ? `font-label text-label-md text-light-on-surface ${
@@ -358,7 +387,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                                   : 'font-label text-label-sm text-light-on-surface-variant text-center'
                           }`}
                         >
-                          {header.name}
+                          {tituloHeader}
                         </th>
                       );
                     })}
@@ -413,7 +442,7 @@ export default function VectorEstadoView({ cabeceras, filas }) {
                       return (
                         <td
                           key={colIndex}
-                          className={`px-gutter-md py-gutter-sm border-r border-light-outline-variant/40 font-mono text-mono-sm tabular-nums text-center ${
+                          className={`whitespace-nowrap px-gutter-md py-gutter-sm border-r border-light-outline-variant/40 font-mono text-mono-sm tabular-nums text-center ${
                             isEmpty
                               ? 'text-light-on-surface-variant'
                               : 'text-light-on-surface'

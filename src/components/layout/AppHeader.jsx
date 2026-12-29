@@ -2,6 +2,12 @@ import { Logo} from '../svg/Logo'
 const VISTAS = [
   { key: 'configuracion', label: 'Configuración', icon: 'tune', siempreVisible: true },
   {
+    key: 'diagrama',
+    label: 'Diagrama',
+    icon: 'account_tree',
+    siempreVisible: true,
+  },
+  {
     key: 'resultados',
     label: 'Resultados de simulación',
     icon: 'analytics',
