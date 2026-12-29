@@ -142,12 +142,9 @@ export default function InterruptionListEditor({
               className={`rounded border border-light-outline-variant ${modo === 'global' ? 'bg-white p-gutter-xl' : 'bg-light-surface-container-low p-gutter-md'} flex flex-col gap-gutter-md`}
             >
               <div
-                className={`flex items-center justify-between gap-gutter-md ${modo === 'global' ? 'border-b border-light-surface-container-high pb-gutter-md' : ''}`}
+                className={`flex items-center justify-between gap-gutter-md`}
               >
                 <div className='flex items-center gap-gutter-sm flex-1 min-w-0'>
-                  <span className='material-symbols-outlined text-[20px] text-on-warning-container'>
-                    electric_bolt
-                  </span>
                   <input
                     type='text'
                     value={item.nombre || ''}
@@ -382,7 +379,7 @@ export default function InterruptionListEditor({
 
                 {/* Segmentación de servidores en modo LOCAL */}
                 {modo === 'local' && (
-                  <div className='flex flex-col gap-gutter-md border-t border-light-outline-variant/60 pt-gutter-sm'>
+                  <div className='flex flex-col gap-gutter-md'>
                     <div>
                       <span className='font-label text-label-md text-light-on-surface-variant block mb-1'>
                         1. Servidores afectados (se pausan durante la

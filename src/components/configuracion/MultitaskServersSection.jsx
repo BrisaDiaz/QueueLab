@@ -130,11 +130,8 @@ export default function MultitaskServersSection({
                 className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded p-gutter-xl shadow-[0_2px_6px_rgba(0,67,82,0.05)] flex flex-col gap-gutter-lg'
               >
                 {/* Header del polivalente */}
-                <div className='flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+                <div className='flex flex-wrap items-center justify-between gap-gutter-md'>
                   <div className='flex items-center gap-gutter-sm flex-1 min-w-[220px]'>
-                    <span className='material-symbols-outlined text-[20px] text-light-secondary'>
-                      transfer_within_a_station
-                    </span>
                     <input
                       type='text'
                       value={pol.nombre}
@@ -192,7 +189,9 @@ export default function MultitaskServersSection({
 
                 {/* Tiempo de traslado */}
                 <div className='rounded border border-light-outline-variant/60 bg-light-surface-container-low p-gutter-md flex flex-col gap-gutter-sm'>
-                  <label className='inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface'>
+                  <label
+                    className={`${pol.tiempo_traslado_habilitado ? 'border-b border-light-outline-variant/60 pb-gutter-sm' : ''} inline-flex items-center gap-2 cursor-pointer font-label text-label-md text-light-on-surface`}
+                  >
                     <input
                       type='checkbox'
                       checked={Boolean(pol.tiempo_traslado_habilitado)}
@@ -272,7 +271,7 @@ export default function MultitaskServersSection({
                   </div>
 
                   {pol.asignaciones.length > 1 && (
-                    <label className='rounded border border-light-primary/30 bg-light-primary-tint/40 px-gutter-md py-gutter-sm flex items-start gap-gutter-sm cursor-pointer'>
+                    <label className='rounded border border-light-outline-variant/60 bg-light-surface-container-low  px-gutter-md py-gutter-sm flex items-start gap-gutter-sm cursor-pointer'>
                       <input
                         type='checkbox'
                         checked={Boolean(pol.prioridad_preemptiva)}
@@ -446,21 +445,10 @@ export default function MultitaskServersSection({
                                       </label>
                                     ))}
                                   </div>
-                                  {(asig.colas_ids || []).length === 0 ? (
+                                  {(asig.colas_ids || []).length === 0 && (
                                     <p className='font-body text-body-sm text-light-error mt-1'>
                                       Selecciona al menos una cola.
                                     </p>
-                                  ) : (
-                                    esUnicaCobertura &&
-                                    srvObj.colas.some(
-                                      (c) =>
-                                        !(asig.colas_ids || []).includes(c.id),
-                                    ) && (
-                                      <p className='font-body text-body-sm text-light-error mt-1'>
-                                        Al ser el único servidor del servicio,
-                                        debe cubrir todas las colas.
-                                      </p>
-                                    )
                                   )}
                                 </div>
                               )}
@@ -497,25 +485,11 @@ export default function MultitaskServersSection({
                                       ))}
                                     </div>
                                     {(asig.tipos_solicitud_ids || []).length ===
-                                    0 ? (
+                                      0 && (
                                       <p className='font-body text-body-sm text-light-error'>
                                         Selecciona al menos un tipo de
                                         solicitud.
                                       </p>
-                                    ) : (
-                                      esUnicaCobertura &&
-                                      srvObj.tipos_solicitud.some(
-                                        (s) =>
-                                          !(
-                                            asig.tipos_solicitud_ids || []
-                                          ).includes(s.id),
-                                      ) && (
-                                        <p className='font-body text-body-sm text-light-error'>
-                                          Al ser el único servidor del servicio,
-                                          debe cubrir todos los tipos de
-                                          solicitud.
-                                        </p>
-                                      )
                                     )}
 
                                     <label

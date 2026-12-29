@@ -4,10 +4,7 @@ import {
   obtenerSufijoTasa,
   obtenerSufijoTiempo,
 } from '../../utils/distributions';
-import {
-  formatearDecimal,
-  obtenerIconoServicio,
-} from '../../utils/serviceUiConfig';
+import { formatearDecimal } from '../../utils/serviceUiConfig';
 
 /**
  * Tarjeta de resumen de solo lectura de un servicio dentro del tablero principal.
@@ -56,14 +53,6 @@ export default function ServiceCard({
         {/* Header de la tarjeta */}
         <header className='flex items-start justify-between gap-gutter-md'>
           <div className='flex items-center gap-gutter-md min-w-0'>
-            <div className='w-10 h-10 rounded bg-light-primary-tint text-light-on-primary-tint transition-colors duration-state-change flex items-center justify-center shrink-0'>
-              <span
-                className='material-symbols-outlined text-[20px]'
-                aria-hidden='true'
-              >
-                {obtenerIconoServicio(servicio)}
-              </span>
-            </div>
             <div className='min-w-0'>
               <h3 className='font-title text-title-md text-light-on-surface truncate'>
                 {servicio.nombre}

@@ -982,7 +982,7 @@ export default function SystemDiagramView({ configState }) {
               cursor: isPanning ? 'grabbing' : canPan ? 'grab' : 'default',
               userSelect: isPanning ? 'none' : undefined,
             }}
-            className='w-full overflow-auto overscroll-contain min-h-[360px]  bg-[#FBFDFD] border border-[#E1E9E9] rounded-[12px] px-[10px] py-[14px] flex'
+            className='w-full overflow-x-auto min-h-[360px] bg-[#FBFDFD] border border-[#E1E9E9] rounded-[12px] px-[10px] py-[14px]'
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
         )}

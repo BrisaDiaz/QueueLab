@@ -3,7 +3,6 @@ import {
   formatearDecimal,
   formatearEntero,
   obtenerClasesBadgeOcupacion,
-  obtenerIconoServicio,
 } from '../../utils/serviceUiConfig';
 import { formatHoursToHHMMSS } from '../../utils/timeFormatter';
 
@@ -44,13 +43,13 @@ const exportarMetricasCSV = (metricas) => {
       s.tiempo_promedio_de_espera.toFixed(6),
       s.porcentaje_de_ocupacion.toFixed(2),
       s.maxima_cola,
-    ].join(',')
+    ].join(','),
   );
   const csv = [encabezados.join(','), ...filas].join('\n');
   descargarArchivo(
     csv,
     `queuelab_resultados_${new Date().toISOString().slice(0, 10)}.csv`,
-    'text/csv;charset=utf-8;'
+    'text/csv;charset=utf-8;',
   );
 };
 
@@ -63,7 +62,7 @@ const exportarMetricasJSON = (metricas, configuracion) => {
   descargarArchivo(
     JSON.stringify(payload, null, 2),
     `queuelab_resultados_${new Date().toISOString().slice(0, 10)}.json`,
-    'application/json'
+    'application/json',
   );
 };
 
@@ -88,13 +87,8 @@ function ServiceResultsCard({ servicio }) {
   return (
     <article className='bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant rounded shadow-[0_2px_6px_rgba(0,67,82,0.05)] p-gutter-xl flex flex-col gap-gutter-lg'>
       {/* Encabezado */}
-      <header className='flex flex-wrap items-start justify-between gap-gutter-md border-b border-light-surface-container-high pb-gutter-md'>
+      <header className='flex flex-wrap items-start justify-between gap-gutter-md'>
         <div className='flex items-center gap-gutter-md min-w-0'>
-          <div className='w-10 h-10 rounded bg-light-primary-tint text-light-on-primary-tint flex items-center justify-center shrink-0'>
-            <span className='material-symbols-outlined text-[20px]'>
-              {obtenerIconoServicio(servicio)}
-            </span>
-          </div>
           <div className='min-w-0'>
             <h3 className='font-title text-title-md text-light-on-surface truncate'>
               {servicio.nombre}
@@ -732,35 +726,37 @@ export default function ResultadosView({
                     />
                   </div>
                 </div>
-                <div className='flex flex-col gap-1'>
-                  <span className='font-label text-label-sm text-light-on-surface-variant'>
-                    Desglose por servicio
-                  </span>
-                  <div className='max-h-40 overflow-y-auto flex flex-col gap-1'>
-                    {pol.tiempo_por_servicio.map((srv) => (
-                      <div
-                        className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
-                        key={srv.servicio_id}
-                      >
-                        <div className='flex flex-wrap items-center justify-between gap-2 '>
-                          <span className='font-label text-label-md text-light-on-surface'>
-                            {srv.servicio_nombre}
-                          </span>
-                          <div className='font-mono text-mono-sm text-light-primary'>
-                            {formatearDecimal(srv.porcentaje_ocupado)}% ·{' '}
-                            {formatHoursToHHMMSS(srv.tiempo)}
+                {pol.tiempo_por_servicio.length !== 0 && (
+                  <div className='flex flex-col gap-1'>
+                    <span className='font-label text-label-sm text-light-on-surface-variant'>
+                      Desglose por servicio
+                    </span>
+                    <div className='max-h-40 overflow-y-auto flex flex-col gap-1'>
+                      {pol.tiempo_por_servicio.map((srv) => (
+                        <div
+                          className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
+                          key={srv.servicio_id}
+                        >
+                          <div className='flex flex-wrap items-center justify-between gap-2 '>
+                            <span className='font-label text-label-md text-light-on-surface'>
+                              {srv.servicio_nombre}
+                            </span>
+                            <div className='font-mono text-mono-sm text-light-primary'>
+                              {formatearDecimal(srv.porcentaje_ocupado)}% ·{' '}
+                              {formatHoursToHHMMSS(srv.tiempo)}
+                            </div>
+                          </div>
+                          <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                            <div
+                              className='bg-light-primary h-full'
+                              style={{ width: srv.porcentaje_ocupado + '%' }}
+                            ></div>
                           </div>
                         </div>
-                        <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
-                          <div
-                            className='bg-light-primary h-full'
-                            style={{ width: srv.porcentaje_ocupado + '%' }}
-                          ></div>
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
               </article>
             ))}
           </div>

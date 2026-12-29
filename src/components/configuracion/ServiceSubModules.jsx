@@ -65,7 +65,7 @@ export function ColasSubModule({ draft, unidadTiempo, onChangeDraft }) {
       </div>
 
       {colas.length > 1 && (
-        <label className='rounded border border-light-primary/30 bg-light-primary-tint/40 px-gutter-md py-gutter-sm flex items-start gap-gutter-sm cursor-pointer'>
+        <label className='rounded border border-light-outline-variant/60 bg-light-surface-container-low  px-gutter-md py-gutter-sm flex items-start gap-gutter-sm cursor-pointer'>
           <input
             type='checkbox'
             checked={Boolean(draft.prioridad_preemptiva)}
@@ -699,7 +699,7 @@ export function ServidoresSubModule({
                     <span>Restringir colas que atiende este servidor</span>
                   </label>
                   {h.capacidad_colas_habilitada && (
-                    <div className='flex flex-wrap gap-x-gutter-lg gap-y-1 pl-6'>
+                    <div className='flex flex-wrap gap-x-gutter-lg gap-y-1 pl-gutter-md border-l-2 border-light-primary/30'>
                       {draft.colas.map((cola) => (
                         <label
                           key={cola.id}
