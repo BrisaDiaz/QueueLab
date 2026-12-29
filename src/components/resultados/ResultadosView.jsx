@@ -286,52 +286,54 @@ function ServiceResultsCard({ servicio }) {
       )}
 
       {/* Desglose por servidor dedicado */}
-      <div className='flex flex-col gap-1.5'>
-        <span className='font-label text-label-sm text-light-on-surface-variant'>
-          Ocupación por servidor dedicado ({servicio.servidores?.length || 0})
-        </span>
-        <div className='max-h-44 overflow-y-auto flex flex-col gap-1.5 pr-1'>
-          {(servicio.servidores || []).map((srv) => (
-            <div
-              key={srv.id}
-              className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
-            >
-              <div className='flex items-center justify-between gap-2'>
-                <span className='font-label text-label-md text-light-on-surface'>
-                  {srv.nombre}
-                  {srv.tiene_interrupcion_permanente && (
-                    <span className='ml-1.5 font-body text-body-sm text-on-warning-container'>
-                      (Perm. @{' '}
-                      {formatHoursToHHMMSS(
-                        srv.instante_interrupcion_permanente,
-                      )}
-                      )
-                    </span>
-                  )}
-                </span>
-                <span className='font-mono text-mono-sm text-light-primary'>
-                  {formatearDecimal(srv.porcentaje_ocupacion, 1)}% ·{' '}
-                  {srv.clientes_atendidos} cl
-                </span>
+      {servicio.servidores?.length !== 0 && (
+        <div className='flex flex-col gap-1.5'>
+          <span className='font-label text-label-sm text-light-on-surface-variant'>
+            Ocupación por servidor dedicado ({servicio.servidores?.length || 0})
+          </span>
+          <div className='max-h-44 overflow-y-auto flex flex-col gap-1.5 pr-1'>
+            {(servicio.servidores || []).map((srv) => (
+              <div
+                key={srv.id}
+                className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 flex flex-col gap-1'
+              >
+                <div className='flex items-center justify-between gap-2'>
+                  <span className='font-label text-label-md text-light-on-surface'>
+                    {srv.nombre}
+                    {srv.tiene_interrupcion_permanente && (
+                      <span className='ml-1.5 font-body text-body-sm text-on-warning-container'>
+                        (Perm. @{' '}
+                        {formatHoursToHHMMSS(
+                          srv.instante_interrupcion_permanente,
+                        )}
+                        )
+                      </span>
+                    )}
+                  </span>
+                  <span className='font-mono text-mono-sm text-light-primary'>
+                    {formatearDecimal(srv.porcentaje_ocupacion, 1)}% ·{' '}
+                    {srv.clientes_atendidos} cl
+                  </span>
+                </div>
+                <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
+                  <div
+                    style={{
+                      width: `${Math.min(100, srv.porcentaje_ocupacion)}%`,
+                    }}
+                    className='bg-light-primary h-full'
+                  />
+                </div>
               </div>
-              <div className='w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden flex'>
-                <div
-                  style={{
-                    width: `${Math.min(100, srv.porcentaje_ocupacion)}%`,
-                  }}
-                  className='bg-light-primary h-full'
-                />
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
+          {hayInterrupcionPermanente && (
+            <p className='font-body text-body-sm text-on-warning-container bg-warning-container/60 rounded px-gutter-sm py-1'>
+              En servidores con interrupción permanente, el % de ocupación se
+              calcula sobre su ventana efectiva hasta el corte.
+            </p>
+          )}
         </div>
-        {hayInterrupcionPermanente && (
-          <p className='font-body text-body-sm text-on-warning-container bg-warning-container/60 rounded px-gutter-sm py-1'>
-            En servidores con interrupción permanente, el % de ocupación se
-            calcula sobre su ventana efectiva hasta el corte.
-          </p>
-        )}
-      </div>
+      )}
     </article>
   );
 }

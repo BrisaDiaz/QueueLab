@@ -152,22 +152,46 @@ const construirDiagramaYDetalles = ({
     };
   });
 
+  const hasAnyDrop =
+    Boolean(simulacion?.capacidad_global_sistema?.habilitada) ||
+    activeServices.some((srv) =>
+      (srv.colas || []).some(
+        (q) => q.abandono_habilitado || q.capacidad_habilitada,
+      ),
+    );
+
+  const hasAnyExitOk = activeServices.some((srv) => {
+    const subs = (srv.servicios_subsiguientes || []).filter(
+      (d) => d.servicio_destino_id && Number(d.probabilidad) > 0,
+    );
+    const totalSubPct = subs.reduce(
+      (acc, d) => acc + (Number(d.probabilidad) || 0),
+      0,
+    );
+    const exitPct = Math.max(0, Math.round((100 - totalSubPct) * 100) / 100);
+    return exitPct > 0 || subs.length === 0;
+  });
+
   lines.push('');
-  lines.push('    OUT_OK(["Completada"]):::exitOk');
-  lines.push('    OUT_DROP(["No atendida"]):::exitDrop');
-  details.OUT_OK = {
-    title: 'Salida Completada',
-    rows: [['', 'Entidades que finalizaron todos los servicios requeridos']],
-  };
-  details.OUT_DROP = {
-    title: 'Salida No Atendida',
-    rows: [
-      [
-        '',
-        'Entidades rechazadas por capacidad máxima o retiradas por abandono',
+  if (hasAnyExitOk) {
+    lines.push('    OUT_OK(["Completada"]):::exitOk');
+    details.OUT_OK = {
+      title: 'Salida Completada',
+      rows: [['', 'Entidades que finalizaron todos los servicios requeridos']],
+    };
+  }
+  if (hasAnyDrop) {
+    lines.push('    OUT_DROP(["No atendida"]):::exitDrop');
+    details.OUT_DROP = {
+      title: 'Salida No Atendida',
+      rows: [
+        [
+          '',
+          'Entidades rechazadas por capacidad máxima o retiradas por abandono',
+        ],
       ],
-    ],
-  };
+    };
+  }
 
   lines.push('');
   lines.push('    subgraph SYS ["<b>Sistema</b>"]');
@@ -486,6 +510,48 @@ const construirDiagramaYDetalles = ({
         );
       }
     });
+
+    // Si el servicio no tiene servidores dedicados, conectar los polivalentes asignados a derivaciones / salida
+    if (srvList.length === 0) {
+      mtEntries.forEach(({ pId, asigs }) => {
+        if (!asigs.some((a) => a.servicio_id === srv.id)) return;
+        subs.forEach((der) => {
+          const destQueueIds = serviceQueueIdsMap.get(der.servicio_destino_id);
+          const destQueueMap = serviceQueueObjMap.get(der.servicio_destino_id);
+          if (!destQueueIds || destQueueIds.length === 0) return;
+
+          if (der.modo_ruteo_colas === 'distribucion' && destQueueMap) {
+            Object.entries(der.distribucion_colas || {}).forEach(
+              ([cId, pct]) => {
+                const targetQId = destQueueMap.get(cId);
+                if (targetQId && Number(pct) > 0) {
+                  const effPct =
+                    Math.round(
+                      ((Number(der.probabilidad) * Number(pct)) / 100) * 10,
+                    ) / 10;
+                  lines.push(
+                    `    ${pId} -->|"${effPct}% Deriv."| ${targetQId}`,
+                  );
+                }
+              },
+            );
+          } else {
+            const targetQId =
+              (der.cola_destino_id && destQueueMap?.get(der.cola_destino_id)) ||
+              destQueueIds[0];
+            lines.push(
+              `    ${pId} -->|"${der.probabilidad}% Deriv."| ${targetQId}`,
+            );
+          }
+        });
+
+        if (exitPct > 0 || subs.length === 0) {
+          lines.push(
+            `    ${pId} -->|"${subs.length === 0 ? 100 : exitPct}%"| OUT_OK`,
+          );
+        }
+      });
+    }
   });
 
   // Conexiones desde servidores polivalentes hacia colas de servicios asignados

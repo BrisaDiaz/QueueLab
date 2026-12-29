@@ -413,25 +413,34 @@ export const generarPlantillaCabeceras = (config) => {
             nombre: h.nombre || `Srv ${i + 1}`,
           }))
         : Array.from(
-            { length: Math.max(1, parseInt(servicio.servidores.cantidad, 10) || 1) },
+            {
+              length: Math.max(
+                0,
+                Number.isFinite(parseInt(servicio.servidores.cantidad, 10))
+                  ? parseInt(servicio.servidores.cantidad, 10)
+                  : 0
+              ),
+            },
             (_, i) => ({
               id: `${servicio.id}::srv_${i + 1}`,
               nombre: `Srv ${i + 1}`,
             })
           );
 
-    const estadoServidoresCols = dedicados.map((s) =>
-      crearGrupoCabecera(s.nombre, `grp_srv_${s.id}`, [
-        crearColumna('Est.', `srv_${s.id}_estado`),
-        crearColumna('RND', `srv_${s.id}_rnd`),
-        crearColumna('T. atención', `srv_${s.id}_tiempo_atencion`),
-        crearColumna('Fin', `srv_${s.id}_fin`),
-        crearColumna('T. remanente', `srv_${s.id}_tiempo_remanente`),
-      ])
-    );
-    srvCols.push(
-      crearGrupoCabecera('Servidores', 'servidores', estadoServidoresCols)
-    );
+    if (dedicados.length > 0) {
+      const estadoServidoresCols = dedicados.map((s) =>
+        crearGrupoCabecera(s.nombre, `grp_srv_${s.id}`, [
+          crearColumna('Est.', `srv_${s.id}_estado`),
+          crearColumna('RND', `srv_${s.id}_rnd`),
+          crearColumna('T. atención', `srv_${s.id}_tiempo_atencion`),
+          crearColumna('Fin', `srv_${s.id}_fin`),
+          crearColumna('T. remanente', `srv_${s.id}_tiempo_remanente`),
+        ])
+      );
+      srvCols.push(
+        crearGrupoCabecera('Servidores', 'servidores', estadoServidoresCols)
+      );
+    }
 
     const tieneAbandono = servicio.colas.some((c) => c.abandono_habilitado);
     if (tieneAbandono) {

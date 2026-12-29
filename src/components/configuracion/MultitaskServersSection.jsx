@@ -1,4 +1,5 @@
 import {
+  contarServidoresDedicados,
   crearAsignacionPolivalentePorDefecto,
 } from '../../utils/simulationConfigSchema';
 import DistributionFieldGroup from './DistributionFieldGroup';
@@ -24,6 +25,45 @@ export default function MultitaskServersSection({
       ? actual.filter((id) => id !== valId)
       : [...actual, valId];
     onUpdateAsig({ ...asig, [campo]: nueva });
+  };
+
+  const contarAsignacionesTotalesAServicio = (srvId) =>
+    servidoresPolivalentes.reduce(
+      (acc, p) =>
+        p.activo === false
+          ? acc
+          : acc +
+            (p.asignaciones || []).filter((a) => a.servicio_id === srvId)
+              .length,
+      0,
+    );
+
+  const esUnicaCoberturaSinDedicados = (srvId) => {
+    if (!srvId) return false;
+    const srv = servicios.find((s) => s.id === srvId);
+    if (!srv) return false;
+    return (
+      contarServidoresDedicados(srv) === 0 &&
+      contarAsignacionesTotalesAServicio(srvId) <= 1
+    );
+  };
+
+  const obtenerServicioBloqueanteEliminarPol = (pol) => {
+    const ids = new Set(
+      (pol.asignaciones || []).map((a) => a.servicio_id).filter(Boolean),
+    );
+    for (const srvId of ids) {
+      const srv = servicios.find((s) => s.id === srvId);
+      if (!srv || contarServidoresDedicados(srv) > 0) continue;
+      const cubiertoPorOtro = servidoresPolivalentes.some(
+        (p) =>
+          p.id !== pol.id &&
+          p.activo !== false &&
+          (p.asignaciones || []).some((a) => a.servicio_id === srvId),
+      );
+      if (!cubiertoPorOtro) return srv.nombre;
+    }
+    return null;
   };
 
   return (
@@ -125,16 +165,28 @@ export default function MultitaskServersSection({
                       <span>Activo</span>
                     </label> */}
 
-                    <button
-                      type='button'
-                      onClick={() => onEliminarPolivalente(pol.id)}
-                      aria-label={`Eliminar ${pol.nombre}`}
-                      className='inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 hover:bg-light-error-container transition-colors'
-                    >
-                      <span className='material-symbols-outlined text-[18px]'>
-                        delete
-                      </span>
-                    </button>
+                    {(() => {
+                      const srvBloqueante =
+                        obtenerServicioBloqueanteEliminarPol(pol);
+                      return (
+                        <button
+                          type='button'
+                          disabled={Boolean(srvBloqueante)}
+                          title={
+                            srvBloqueante
+                              ? `No se puede eliminar: "${srvBloqueante}" no tiene servidores dedicados.`
+                              : `Eliminar ${pol.nombre}`
+                          }
+                          onClick={() => onEliminarPolivalente(pol.id)}
+                          aria-label={`Eliminar ${pol.nombre}`}
+                          className='inline-flex items-center justify-center w-8 h-8 rounded border border-light-outline-variant text-light-on-surface-variant hover:text-light-error hover:border-light-error/40 hover:bg-light-error-container transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+                        >
+                          <span className='material-symbols-outlined text-[18px]'>
+                            delete
+                          </span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -219,6 +271,33 @@ export default function MultitaskServersSection({
                     </button>
                   </div>
 
+                  {pol.asignaciones.length > 1 && (
+                    <label className='rounded border border-light-primary/30 bg-light-primary-tint/40 px-gutter-md py-gutter-sm flex items-start gap-gutter-sm cursor-pointer'>
+                      <input
+                        type='checkbox'
+                        checked={Boolean(pol.prioridad_preemptiva)}
+                        onChange={(e) =>
+                          onActualizarPolivalente({
+                            ...pol,
+                            prioridad_preemptiva: e.target.checked,
+                          })
+                        }
+                        className='mt-0.5 rounded-sm border-light-outline-variant text-light-primary focus:ring-light-primary'
+                      />
+                      <div>
+                        <span className='font-label text-label-md text-light-on-surface block'>
+                          Prioridad preemptiva
+                        </span>
+                        <p className='font-body text-body-sm leading-snug text-light-on-surface-variant mt-0.5'>
+                          Si un cliente llega a un servicio de mayor prioridad y
+                          el servidor está ocupado en un servicio de menor
+                          prioridad, pausa al cliente en curso guardando su
+                          tiempo remanente.
+                        </p>
+                      </div>
+                    </label>
+                  )}
+
                   {pol.asignaciones.length === 0 ? (
                     <p className='font-body text-body-sm text-light-on-surface-variant italic'>
                       Agrega al menos un servicio para definir qué colas y
@@ -228,6 +307,9 @@ export default function MultitaskServersSection({
                     pol.asignaciones.map((asig) => {
                       const srvObj = servicios.find(
                         (s) => s.id === asig.servicio_id,
+                      );
+                      const esUnicaCobertura = esUnicaCoberturaSinDedicados(
+                        asig.servicio_id,
                       );
                       return (
                         <div
@@ -241,6 +323,12 @@ export default function MultitaskServersSection({
                               </span>
                               <select
                                 value={asig.servicio_id}
+                                disabled={esUnicaCobertura}
+                                title={
+                                  esUnicaCobertura
+                                    ? 'Este servicio no tiene servidores dedicados; agrega uno antes de cambiar esta asignación.'
+                                    : undefined
+                                }
                                 onChange={(e) => {
                                   const nuevoSrv = servicios.find(
                                     (s) => s.id === e.target.value,
@@ -257,7 +345,7 @@ export default function MultitaskServersSection({
                                     tiempos_por_solicitud: {},
                                   });
                                 }}
-                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary'
+                                className='rounded border-[1.5px] border-light-outline-variant bg-light-surface-container-lowest px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary disabled:opacity-60 disabled:cursor-not-allowed'
                               >
                                 <option value=''>
                                   Selecciona un servicio...
@@ -296,6 +384,12 @@ export default function MultitaskServersSection({
 
                             <button
                               type='button'
+                              disabled={esUnicaCobertura}
+                              title={
+                                esUnicaCobertura
+                                  ? 'No se puede quitar: este servicio no tiene servidores dedicados.'
+                                  : 'Quitar asignación'
+                              }
                               onClick={() =>
                                 onActualizarPolivalente({
                                   ...pol,
@@ -305,13 +399,20 @@ export default function MultitaskServersSection({
                                 })
                               }
                               aria-label='Quitar asignación'
-                              className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error'
+                              className='w-8 h-8 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface-variant hover:text-light-error disabled:opacity-40 disabled:cursor-not-allowed'
                             >
                               <span className='material-symbols-outlined text-[18px]'>
                                 delete
                               </span>
                             </button>
                           </div>
+                          {esUnicaCobertura && (
+                            <p className='font-body text-body-sm text-on-warning-container bg-warning-container rounded px-gutter-sm py-1'>
+                              Única cobertura para este servicio. Agrega un
+                              servidor dedicado antes de quitar o cambiar esta
+                              asignación.
+                            </p>
+                          )}
 
                           {srvObj && (
                             <>
@@ -345,10 +446,21 @@ export default function MultitaskServersSection({
                                       </label>
                                     ))}
                                   </div>
-                                  {(asig.colas_ids || []).length === 0 && (
+                                  {(asig.colas_ids || []).length === 0 ? (
                                     <p className='font-body text-body-sm text-light-error mt-1'>
                                       Selecciona al menos una cola.
                                     </p>
+                                  ) : (
+                                    esUnicaCobertura &&
+                                    srvObj.colas.some(
+                                      (c) =>
+                                        !(asig.colas_ids || []).includes(c.id),
+                                    ) && (
+                                      <p className='font-body text-body-sm text-light-error mt-1'>
+                                        Al ser el único servidor del servicio,
+                                        debe cubrir todas las colas.
+                                      </p>
+                                    )
                                   )}
                                 </div>
                               )}
@@ -385,11 +497,25 @@ export default function MultitaskServersSection({
                                       ))}
                                     </div>
                                     {(asig.tipos_solicitud_ids || []).length ===
-                                      0 && (
+                                    0 ? (
                                       <p className='font-body text-body-sm text-light-error'>
                                         Selecciona al menos un tipo de
                                         solicitud.
                                       </p>
+                                    ) : (
+                                      esUnicaCobertura &&
+                                      srvObj.tipos_solicitud.some(
+                                        (s) =>
+                                          !(
+                                            asig.tipos_solicitud_ids || []
+                                          ).includes(s.id),
+                                      ) && (
+                                        <p className='font-body text-body-sm text-light-error'>
+                                          Al ser el único servidor del servicio,
+                                          debe cubrir todos los tipos de
+                                          solicitud.
+                                        </p>
+                                      )
                                     )}
 
                                     <label

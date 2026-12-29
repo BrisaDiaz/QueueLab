@@ -510,7 +510,7 @@ export function ServidoresSubModule({
               </span>
               <input
                 type='number'
-                min={1}
+                min={0}
                 value={srv.cantidad}
                 onChange={(e) =>
                   onChangeDraft({
@@ -663,7 +663,9 @@ export function ServidoresSubModule({
                 />
                 <button
                   type='button'
-                  disabled={hets.length <= 1}
+                  disabled={
+                    hets.length <= 1 && polivalentesCubriendo.length === 0
+                  }
                   onClick={() =>
                     onChangeDraft({
                       ...draft,
@@ -723,6 +725,17 @@ export function ServidoresSubModule({
                       ))}
                     </div>
                   )}
+                  {hets.length === 1 &&
+                    polivalentesCubriendo.length === 0 &&
+                    h.capacidad_colas_habilitada &&
+                    draft.colas.some(
+                      (c) => !(h.colas_asignadas_ids || []).includes(c.id),
+                    ) && (
+                      <p className='font-body text-body-sm text-light-error'>
+                        Al ser el único servidor del servicio, debe cubrir todas
+                        las colas.
+                      </p>
+                    )}
                 </div>
               )}
 
@@ -757,6 +770,19 @@ export function ServidoresSubModule({
                         </label>
                       ))}
                     </div>
+                    {hets.length === 1 &&
+                      polivalentesCubriendo.length === 0 &&
+                      draft.tipos_solicitud.some(
+                        (s) =>
+                          !(h.tipos_solicitud_habilitados_ids || []).includes(
+                            s.id,
+                          ),
+                      ) && (
+                        <p className='font-body text-body-sm text-light-error'>
+                          Al ser el único servidor del servicio, debe cubrir
+                          todos los tipos de solicitud.
+                        </p>
+                      )}
 
                     <label
                       className={`inline-flex items-center gap-2 mt-1 ${h.tipos_solicitud_habilitados_ids.length === 0 ? 'cursor-not-allowed' : 'cursor-pointer'} font-label text-label-sm text-light-on-surface`}

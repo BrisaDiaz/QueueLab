@@ -93,7 +93,14 @@ const construirMundoSimulacion = (config) => {
             instanteInterrupcionPermanente: null,
           }))
         : Array.from(
-            { length: Math.max(1, parseInt(srvDef.servidores?.cantidad, 10) || 1) },
+            {
+              length: Math.max(
+                0,
+                Number.isFinite(parseInt(srvDef.servidores?.cantidad, 10))
+                  ? parseInt(srvDef.servidores.cantidad, 10)
+                  : 0
+              ),
+            },
             (_, idx) => ({
               id: `${srvDef.id}::srv_${idx + 1}`,
               nombre: `Servidor ${idx + 1}`,
@@ -190,6 +197,7 @@ const construirMundoSimulacion = (config) => {
       id: pol.id,
       nombre: pol.nombre,
       esPolivalente: true,
+      prioridad_preemptiva: Boolean(pol.prioridad_preemptiva),
       tiempo_traslado_habilitado: Boolean(pol.tiempo_traslado_habilitado),
       distribucion_traslado: pol.distribucion_traslado,
       asignacionesOrdenadas,
@@ -441,6 +449,73 @@ const servicioTieneClienteCompatibleParaPolivalente = (srvRuntime, pol) => {
 
 const despacharPolivalenteLibre = (mundo, pol, reloj) => {
   if (pol.estado !== 'libre' || pol.bloqueos.size > 0) return false;
+
+  // Priorizar cliente en On-hold salvo que haya un cliente en un servicio de mayor prioridad (si es preemptivo)
+  if (pol.onHoldStack.length > 0) {
+    const topHold = pol.onHoldStack[pol.onHoldStack.length - 1];
+    const topHoldSrvId = topHold.srvRuntime.id;
+    const topHoldPrioridad =
+      pol.asignacionesPorServicio[topHoldSrvId]?.prioridad ?? Infinity;
+
+    if (pol.prioridad_preemptiva) {
+      for (let i = 0; i < pol.asignacionesOrdenadas.length; i += 1) {
+        const asig = pol.asignacionesOrdenadas[i];
+        if ((asig.prioridad || 1) >= topHoldPrioridad) break;
+        if (pol.serviciosAusentes.has(asig.servicio_id)) continue;
+        const srvRuntime = mundo.serviciosPorId[asig.servicio_id];
+        if (!srvRuntime || srvRuntime.cerradoPermanentemente) continue;
+        if (!servicioTieneClienteCompatibleParaPolivalente(srvRuntime, pol)) {
+          continue;
+        }
+        const requiereTraslado =
+          pol.tiempo_traslado_habilitado &&
+          pol.servicioActualId !== null &&
+          pol.servicioActualId !== srvRuntime.id;
+        if (requiereTraslado) {
+          iniciarTrasladoPolivalente(mundo, pol, srvRuntime, reloj);
+          return true;
+        }
+        const match = extraerClienteCompatible(srvRuntime, pol, false);
+        if (match) {
+          iniciarAtencionEnRecurso(
+            mundo,
+            pol,
+            match.cliente,
+            match.cola,
+            srvRuntime,
+            reloj
+          );
+          return true;
+        }
+      }
+    }
+
+    const resumeSrv = topHold.srvRuntime;
+    if (
+      !resumeSrv.cerradoPermanentemente &&
+      !pol.serviciosAusentes.has(resumeSrv.id)
+    ) {
+      const requiereTraslado =
+        pol.tiempo_traslado_habilitado &&
+        pol.servicioActualId !== null &&
+        pol.servicioActualId !== resumeSrv.id;
+      if (requiereTraslado) {
+        iniciarTrasladoPolivalente(mundo, pol, resumeSrv, reloj);
+        return true;
+      }
+      const resumeItem = pol.onHoldStack.pop();
+      iniciarAtencionEnRecurso(
+        mundo,
+        pol,
+        resumeItem.cliente,
+        resumeItem.cola,
+        resumeItem.srvRuntime,
+        reloj,
+        resumeItem.tiempoRemanente
+      );
+      return true;
+    }
+  }
 
   // Evaluar primero sus servicios asignados por prioridad ascendente, luego suplencias activas
   const candidatos = [
@@ -855,6 +930,44 @@ const ingresarClienteAServicio = (
     return;
   }
 
+  // 5b. Prioridad preemptiva entre servicios en servidores polivalentes
+  let polVictimaParaTraslado = null;
+  const polVictima = mundo.polivalentesRuntime.find((pol) => {
+    if (!pol.prioridad_preemptiva) return false;
+    if (pol.estado !== 'ocupado' || pol.bloqueos.size > 0) return false;
+    if (pol.serviciosAusentes.has(srvRuntime.id)) return false;
+    if (
+      !polivalentePuedeAtender(pol, srvRuntime.id, cola.id, tipoSolicitudId)
+    ) {
+      return false;
+    }
+    const asigNuevo = pol.asignacionesPorServicio[srvRuntime.id];
+    const asigActual = pol.asignacionesPorServicio[pol.servicioActualId];
+    if (!asigNuevo || !asigActual) return false;
+    return (asigNuevo.prioridad || 1) < (asigActual.prioridad || 1);
+  });
+  if (polVictima) {
+    pausarClienteEnOnHold(polVictima, reloj);
+    const requiereTraslado =
+      polVictima.tiempo_traslado_habilitado &&
+      polVictima.servicioActualId !== null &&
+      polVictima.servicioActualId !== srvRuntime.id;
+    if (requiereTraslado) {
+      polVictimaParaTraslado = polVictima;
+    } else {
+      cola.atendidosDirectos += 1;
+      iniciarAtencionEnRecurso(
+        mundo,
+        polVictima,
+        cliente,
+        cola,
+        srvRuntime,
+        reloj
+      );
+      return;
+    }
+  }
+
   // 6. Verificar capacidad máxima de la cola local antes de encolar
   if (cola.capacidad_habilitada && cola.clientes.length >= cola.capacidad_maxima) {
     cola.rechazados += 1;
@@ -905,8 +1018,16 @@ const ingresarClienteAServicio = (
     });
   }
 
-  // Si había polivalente libre en otro servicio, enviarlo en tránsito hacia este servicio
-  if (polivalentesLibres.length > 0) {
+  // Si un polivalente fue interrumpido por prioridad y requiere traslado, despacharlo ahora
+  if (polVictimaParaTraslado) {
+    iniciarTrasladoPolivalente(
+      mundo,
+      polVictimaParaTraslado,
+      srvRuntime,
+      reloj
+    );
+  } else if (polivalentesLibres.length > 0) {
+    // Si había polivalente libre en otro servicio, enviarlo en tránsito hacia este servicio
     iniciarTrasladoPolivalente(mundo, polivalentesLibres[0], srvRuntime, reloj);
   }
 };
@@ -1573,7 +1694,28 @@ export const gestorSimulacion = (config) => {
         pol.estado = 'libre';
 
         const srvDest = mundo.serviciosPorId[pol.servicioActualId];
+        const topHold =
+          pol.onHoldStack.length > 0
+            ? pol.onHoldStack[pol.onHoldStack.length - 1]
+            : null;
         if (
+          topHold &&
+          srvDest &&
+          topHold.srvRuntime.id === srvDest.id &&
+          !srvDest.cerradoPermanentemente &&
+          !pol.serviciosAusentes.has(srvDest.id)
+        ) {
+          const resumeItem = pol.onHoldStack.pop();
+          iniciarAtencionEnRecurso(
+            mundo,
+            pol,
+            resumeItem.cliente,
+            resumeItem.cola,
+            resumeItem.srvRuntime,
+            relojActual,
+            resumeItem.tiempoRemanente
+          );
+        } else if (
           !srvDest ||
           !intentarDespacharPolivalenteHaciaServicio(
             mundo,

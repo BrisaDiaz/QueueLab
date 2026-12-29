@@ -203,6 +203,7 @@ export const crearServidorPolivalentePorDefecto = (
   id: generarId('pol'),
   nombre: `Servidor Polivalente ${index + 1}`,
   activo: true,
+  prioridad_preemptiva: false,
   tiempo_traslado_habilitado: true,
   distribucion_traslado: crearDistribucionPorDefecto(
     'constante',
@@ -452,7 +453,12 @@ export const normalizarServicioEstado = (servicio = {}, unidadTiempo = 'horas') 
       cantidad:
         srvObj.cantidad === ''
           ? ''
-          : Math.max(1, parseInt(srvObj.cantidad ?? 1, 10) || 1),
+          : Math.max(
+              0,
+              Number.isFinite(parseInt(srvObj.cantidad, 10))
+                ? parseInt(srvObj.cantidad, 10)
+                : 1
+            ),
       distribucion_atencion: normalizarDistribucion(
         srvObj.distribucion_atencion,
         0.1,
@@ -475,6 +481,7 @@ export const normalizarPolivalenteEstado = (
   id: pol.id || generarId('pol'),
   nombre: pol.nombre || `Servidor Polivalente ${index + 1}`,
   activo: pol.activo !== undefined ? Boolean(pol.activo) : true,
+  prioridad_preemptiva: Boolean(pol.prioridad_preemptiva),
   tiempo_traslado_habilitado:
     pol.tiempo_traslado_habilitado !== undefined
       ? Boolean(pol.tiempo_traslado_habilitado)
@@ -538,6 +545,27 @@ export const crearServiciosInicialesEstado = () => crearServiciosDemo('horas');
 
 /** Alias de compatibilidad para esquema anterior. */
 export const crearConfigEspecialPorDefecto = () => ({});
+
+/** Cuenta cuántos servidores dedicados efectivos tiene un servicio. */
+export const contarServidoresDedicados = (servicio) => {
+  const srv = servicio?.servidores || {};
+  if (srv.modo === 'heterogeneo') {
+    return (srv.heterogeneos || []).length;
+  }
+  const cant = parseInt(srv.cantidad, 10);
+  return Number.isNaN(cant) ? 0 : Math.max(0, cant);
+};
+
+/** Cuenta cuántos servidores polivalentes activos tienen asignado un servicio. */
+export const contarPolivalentesAsignadosAServicio = (
+  servicioId,
+  servidoresPolivalentes = []
+) =>
+  (servidoresPolivalentes || []).filter(
+    (p) =>
+      p.activo !== false &&
+      (p.asignaciones || []).some((a) => a.servicio_id === servicioId)
+  ).length;
 
 /**
  * Obtiene la lista explícita de servidores dedicados de un servicio
@@ -1072,46 +1100,84 @@ export const validarServicio = (
 
   // Servidores
   const srv = servicio.servidores || {};
+  const polivalentesAsignadosCount = contarPolivalentesAsignadosAServicio(
+    servicio.id,
+    servidoresPolivalentes
+  );
   if (srv.modo === 'homogeneo') {
     const cant = parseInt(srv.cantidad, 10);
-    if (Number.isNaN(cant) || cant < 1) {
-      errores.push('La cantidad de servidores debe ser al menos 1.');
+    if (Number.isNaN(cant) || cant < 0) {
+      errores.push('La cantidad de servidores debe ser mayor o igual a 0.');
+    } else if (cant === 0 && polivalentesAsignadosCount === 0) {
+      errores.push(
+        'Un servicio sin servidores dedicados debe tener al menos un servidor polivalente asignado.'
+      );
     }
-    if (
-      srv.usar_tiempo_por_solicitud &&
-      servicio.tipos_solicitud_habilitado &&
-      (servicio.tipos_solicitud || []).length > 0
-    ) {
-      servicio.tipos_solicitud.forEach((sol) => {
-        const distSol =
-          srv.tiempos_por_solicitud?.[sol.id] || srv.distribucion_atencion;
-        const errSol = validarDistribucion(distSol);
-        if (errSol) {
-          errores.push(`Atención (${sol.nombre}): ${errSol}`);
-        }
-      });
-    } else {
-      const errAt = validarDistribucion(srv.distribucion_atencion);
-      if (errAt) errores.push(`Atención: ${errAt}`);
+    if (cant > 0) {
+      if (
+        srv.usar_tiempo_por_solicitud &&
+        servicio.tipos_solicitud_habilitado &&
+        (servicio.tipos_solicitud || []).length > 0
+      ) {
+        servicio.tipos_solicitud.forEach((sol) => {
+          const distSol =
+            srv.tiempos_por_solicitud?.[sol.id] || srv.distribucion_atencion;
+          const errSol = validarDistribucion(distSol);
+          if (errSol) {
+            errores.push(`Atención (${sol.nombre}): ${errSol}`);
+          }
+        });
+      } else {
+        const errAt = validarDistribucion(srv.distribucion_atencion);
+        if (errAt) errores.push(`Atención: ${errAt}`);
+      }
     }
   } else {
     const hets = srv.heterogeneos || [];
-    if (hets.length === 0) {
-      errores.push('En modo heterogéneo debes definir al menos 1 servidor.');
+    if (hets.length === 0 && polivalentesAsignadosCount === 0) {
+      errores.push(
+        'En modo heterogéneo debes definir al menos 1 servidor o asignar un servidor polivalente al servicio.'
+      );
     }
     hets.forEach((h, idx) => {
       const etiqueta = h.nombre || `Servidor ${idx + 1}`;
       if (!h.nombre?.trim()) {
         errores.push(`Servidor heterogéneo ${idx + 1}: nombre obligatorio.`);
       }
-      if (h.capacidad_colas_habilitada && (!h.colas_asignadas_ids || h.colas_asignadas_ids.length === 0)) {
+      if (
+        h.capacidad_colas_habilitada &&
+        (!h.colas_asignadas_ids || h.colas_asignadas_ids.length === 0)
+      ) {
         errores.push(`${etiqueta}: selecciona al menos una cola habilitada.`);
       }
       if (
+        hets.length === 1 &&
+        polivalentesAsignadosCount === 0 &&
+        h.capacidad_colas_habilitada &&
+        servicio.colas.some((c) => !(h.colas_asignadas_ids || []).includes(c.id))
+      ) {
+        errores.push(
+          `${etiqueta}: al ser el único servidor del servicio, debe cubrir todas las colas.`
+        );
+      }
+      if (
         servicio.tipos_solicitud_habilitado &&
-        (!h.tipos_solicitud_habilitados_ids || h.tipos_solicitud_habilitados_ids.length === 0)
+        (!h.tipos_solicitud_habilitados_ids ||
+          h.tipos_solicitud_habilitados_ids.length === 0)
       ) {
         errores.push(`${etiqueta}: selecciona al menos un tipo de solicitud.`);
+      }
+      if (
+        hets.length === 1 &&
+        polivalentesAsignadosCount === 0 &&
+        servicio.tipos_solicitud_habilitado &&
+        servicio.tipos_solicitud.some(
+          (s) => !(h.tipos_solicitud_habilitados_ids || []).includes(s.id)
+        )
+      ) {
+        errores.push(
+          `${etiqueta}: al ser el único servidor del servicio, debe cubrir todos los tipos de solicitud.`
+        );
       }
       if (h.usar_tiempo_por_solicitud && servicio.tipos_solicitud_habilitado) {
         (h.tipos_solicitud_habilitados_ids || []).forEach((solId) => {
@@ -1217,7 +1283,11 @@ export const validarServicio = (
 };
 
 /** Valida un servidor polivalente. */
-export const validarPolivalente = (polivalente, servicios = []) => {
+export const validarPolivalente = (
+  polivalente,
+  servicios = [],
+  todosLosPolivalentes = [polivalente]
+) => {
   const errores = [];
   const etiqueta = polivalente.nombre || 'Servidor Polivalente';
   if (!polivalente.nombre?.trim()) {
@@ -1239,12 +1309,32 @@ export const validarPolivalente = (polivalente, servicios = []) => {
       );
       return;
     }
+    const cantDedicados = contarServidoresDedicados(srvDestino);
+    const totalAsigPol = (todosLosPolivalentes || []).reduce(
+      (acc, p) =>
+        p.activo === false
+          ? acc
+          : acc +
+            (p.asignaciones || []).filter((a) => a.servicio_id === srvDestino.id)
+              .length,
+      0
+    );
+    const esUnicoServidor = cantDedicados === 0 && totalAsigPol <= 1;
+
     if (
       srvDestino.colas.length > 1 &&
       (!asig.colas_ids || asig.colas_ids.length === 0)
     ) {
       errores.push(
         `${etiqueta} → ${srvDestino.nombre}: selecciona al menos una cola.`
+      );
+    } else if (
+      esUnicoServidor &&
+      srvDestino.colas.length > 1 &&
+      srvDestino.colas.some((c) => !(asig.colas_ids || []).includes(c.id))
+    ) {
+      errores.push(
+        `${etiqueta} → ${srvDestino.nombre}: al ser el único servidor del servicio, debe cubrir todas las colas.`
       );
     }
     if (
@@ -1254,6 +1344,17 @@ export const validarPolivalente = (polivalente, servicios = []) => {
     ) {
       errores.push(
         `${etiqueta} → ${srvDestino.nombre}: selecciona al menos un tipo de solicitud.`
+      );
+    } else if (
+      esUnicoServidor &&
+      srvDestino.tipos_solicitud_habilitado &&
+      srvDestino.tipos_solicitud.length > 0 &&
+      srvDestino.tipos_solicitud.some(
+        (s) => !(asig.tipos_solicitud_ids || []).includes(s.id)
+      )
+    ) {
+      errores.push(
+        `${etiqueta} → ${srvDestino.nombre}: al ser el único servidor del servicio, debe cubrir todos los tipos de solicitud.`
       );
     }
     if (
@@ -1350,7 +1451,7 @@ export const validarConfiguracionCompleta = (
   });
 
   (servidoresPolivalentes || []).forEach((pol) => {
-    const errsPol = validarPolivalente(pol, servicios);
+    const errsPol = validarPolivalente(pol, servicios, servidoresPolivalentes);
     erroresGlobales.push(...errsPol);
   });
 
@@ -1471,7 +1572,12 @@ export const serializarConfigParaSimulacion = (
     ...srv,
     servidores: {
       ...srv.servidores,
-      cantidad: Math.max(1, parseInt(srv.servidores.cantidad, 10) || 1),
+      cantidad: Math.max(
+        0,
+        Number.isFinite(parseInt(srv.servidores.cantidad, 10))
+          ? parseInt(srv.servidores.cantidad, 10)
+          : 0
+      ),
     },
     colas: srv.colas.map((c) => ({
       ...c,

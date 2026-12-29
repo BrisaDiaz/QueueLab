@@ -46,7 +46,9 @@ export default function ServiceCard({
   const esHeterogeneo = srv.modo === 'heterogeneo';
   const cantidadDedicados = esHeterogeneo
     ? (srv.heterogeneos || []).length
-    : srv.cantidad || 1;
+    : Number.isFinite(parseInt(srv.cantidad, 10))
+      ? Math.max(0, parseInt(srv.cantidad, 10))
+      : 0;
 
   return (
     <article className='group bg-light-surface-container-lowest border-[1.5px] border-light-outline-variant transition-colors duration-state-change rounded shadow-[0_2px_6px_rgba(0,67,82,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] flex flex-col justify-between'>
@@ -187,19 +189,25 @@ export default function ServiceCard({
           {!esHeterogeneo ? (
             <div className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface flex items-center justify-between gap-2'>
               <span>
-                {cantidadDedicados} servidor
-                {cantidadDedicados > 1 ? 'es' : ''} homogéneo
-                {cantidadDedicados > 1 ? 's' : ''}
+                {cantidadDedicados === 0
+                  ? 'Sin servidores dedicados (solo polivalentes)'
+                  : `${cantidadDedicados} servidor${cantidadDedicados > 1 ? 'es' : ''} homogéneo${cantidadDedicados > 1 ? 's' : ''}`}
               </span>
-              <span className='font-mono text-mono-sm text-light-on-surface-variant'>
-                {srv.usar_tiempo_por_solicitud &&
-                servicio.tipos_solicitud_habilitado
-                  ? 'Tiempo por solicitud'
-                  : formatearResumenDistribucion(
-                      srv.distribucion_atencion,
-                      sufijoTiempo,
-                    )}
-              </span>
+              {cantidadDedicados > 0 && (
+                <span className='font-mono text-mono-sm text-light-on-surface-variant'>
+                  {srv.usar_tiempo_por_solicitud &&
+                  servicio.tipos_solicitud_habilitado
+                    ? 'Tiempo por solicitud'
+                    : formatearResumenDistribucion(
+                        srv.distribucion_atencion,
+                        sufijoTiempo,
+                      )}
+                </span>
+              )}
+            </div>
+          ) : (srv.heterogeneos || []).length === 0 ? (
+            <div className='rounded border border-light-outline-variant/60 bg-light-surface-container-low px-gutter-sm py-1.5 font-body text-body-sm text-light-on-surface'>
+              Sin servidores dedicados (solo polivalentes)
             </div>
           ) : (
             <div className='max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1'>
